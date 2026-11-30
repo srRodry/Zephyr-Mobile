@@ -142,7 +142,7 @@ bool AAudioAudioDriver::BuildStream() {
       continue;
     }
 
-    result = AAudioStream_requestStart(stream_);
+    result = paused_ ? AAUDIO_OK : AAudioStream_requestStart(stream_);
     if (result != AAUDIO_OK) {
       XELOGE("AAudioStream_requestStart failed: {}", result);
       AAudioStream_close(stream_);
@@ -192,6 +192,7 @@ bool AAudioAudioDriver::BuildStream() {
 
 void AAudioAudioDriver::Pause() {
   std::unique_lock<std::mutex> stream_guard(stream_mutex_);
+  paused_ = true;
   if (stream_initialized_ && stream_) {
     AAudioStream_requestPause(stream_);
   }
@@ -199,6 +200,7 @@ void AAudioAudioDriver::Pause() {
 
 void AAudioAudioDriver::Resume() {
   std::unique_lock<std::mutex> stream_guard(stream_mutex_);
+  paused_ = false;
   // Resuming at the rate the drained queue asked for would play slow; the
   // next callback starts the rate over (block position and resampler history
   // carry over, so playback stays continuous).
@@ -460,7 +462,7 @@ void AAudioAudioDriver::RecoveryThreadMain() {
       if (recovery_quit_) {
         return;
       }
-      if (!restart_requested_) {
+      if (!restart_requested_ && !retry_pending) {
         lk.unlock();
         const uint32_t fresh_xruns = PublishXRuns();
         if (cvars::apu_aaudio_adaptive_buffer) {

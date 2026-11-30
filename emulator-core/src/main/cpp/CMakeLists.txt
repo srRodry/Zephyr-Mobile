@@ -99,6 +99,20 @@ if(NOT XE_PYTHON3)
     message(FATAL_ERROR "python3 not found; required to generate SPIR-V shader bytecode.")
 endif()
 set(_xe_shader_root "${CMAKE_CURRENT_SOURCE_DIR}/xenia/src/xenia")
+# The generator runs during configuration. Track sources and shared shader
+# bodies so incremental builds regenerate SPIR-V after an edit.
+set(_xe_shader_inputs)
+foreach(_xe_shader_dir gpu ui)
+    file(GLOB _xe_shader_dir_inputs CONFIGURE_DEPENDS
+        "${_xe_shader_root}/${_xe_shader_dir}/shaders/*.slang"
+        "${_xe_shader_root}/${_xe_shader_dir}/shaders/*.xesl"
+        "${_xe_shader_root}/${_xe_shader_dir}/shaders/*.xesli"
+        "${_xe_shader_root}/${_xe_shader_dir}/shaders/*.glsl"
+        "${_xe_shader_root}/${_xe_shader_dir}/shaders/*.glsli"
+        "${_xe_shader_root}/${_xe_shader_dir}/shaders/*.hlsli")
+    list(APPEND _xe_shader_inputs ${_xe_shader_dir_inputs})
+endforeach()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_xe_shader_inputs})
 execute_process(
     COMMAND "${XE_PYTHON3}"
             "${CMAKE_CURRENT_SOURCE_DIR}/xenia/tools/build/gen_android_spirv.py"

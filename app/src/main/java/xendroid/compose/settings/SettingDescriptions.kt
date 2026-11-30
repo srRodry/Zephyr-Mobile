@@ -178,6 +178,7 @@ object SettingDescriptions {
         "vulkan_zephyr_coarse_shading" to "Experimental 2x2 Vulkan variable rate shading when supported by the GPU. May reduce pixel shader work, including 1x draws, without changing render target resolution. Can cause visible shading artifacts; turn off if graphics regress. Applies after restarting the game.",
         "vulkan_renderdoc_capture" to "Load the RenderDoc capture layer so frames can be captured by attaching from qrenderdoc",
         "vulkan_sparse_shared_memory" to "Use sparse binding for guest memory; disabling uses a full 512 MB buffer but helps some GPU debuggers",
+        "vulkan_guest_ram_import" to "Use imported Xbox 360 RAM when supported. Turn off to test graphics corruption or freezes with the system driver. Restart the game after changing.",
         "vulkan_texture_descriptor_reuse_edge" to "Use upstream's descriptor reuse check instead of the content-hash one, for A/B comparison",
         "vulkan_validation" to "Vulkan validation level: off, standard, +synchronization, +GPU-assisted; higher catches more bugs but is much slower",
         "widescreen" to "Reports a 16:9 display to games instead of 4:3, controlling their aspect ratio",

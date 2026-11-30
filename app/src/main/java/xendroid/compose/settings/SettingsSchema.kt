@@ -16,6 +16,7 @@ object SettingsSchema {
 
         SettingsCategory("Vulkan", listOf(
             b("Vulkan", "vulkan_sparse_shared_memory", "Sparse shared memory", true),
+            b("Vulkan", "vulkan_guest_ram_import", "Import guest RAM", true),
             b("Vulkan", "vulkan_log_debug_messages", "Log debug messages", false),
             b("Vulkan", "vulkan_validation", "Validation layers", false),
             b("Vulkan", "vulkan_renderdoc_capture", "RenderDoc capture layer", false),

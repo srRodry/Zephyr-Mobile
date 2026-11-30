@@ -14,7 +14,7 @@ via compile_shader_spirv.py. Behaviour:
   * Prefers a hand-tuned .glsl/.xesl twin over the .slang form (matching xenia's
     xe_shader_rules_slang "defer to legacy twin" skip).
   * Skips sources tagged `// XE_DXIL_ONLY` (D3D12-only, no SPIR-V output).
-  * Incremental: skips an output that is newer than its source.
+  * Incremental: skips an output up to date with its source and shared bodies.
   * Tolerant by default: a shader that fails to compile (e.g. a true-Slang
     source glslang can't parse) is warned about and skipped, so it never blocks
     the build of the shaders the Vulkan backend actually consumes. Pass --strict
@@ -275,11 +275,20 @@ def main():
     for shader_dir in dirs:
         shader_dir = os.path.abspath(shader_dir)
         out_dir = os.path.join(shader_dir, "bytecode", "vulkan_spirv")
+        # Shared bodies are small and can include one another; conservatively
+        # invalidate this shader directory when any of them changes.
+        shared_mtime = max(
+            (os.path.getmtime(os.path.join(shader_dir, name))
+             for name in os.listdir(shader_dir)
+             if name.endswith((".xesli", ".glsli", ".hlsli"))),
+            default=0.0,
+        )
         for ident, src in sorted(collect(shader_dir).items()):
             if is_dxil_only(src):
                 continue
             out = os.path.join(out_dir, ident + ".h")
-            if os.path.exists(out) and os.path.getmtime(out) >= os.path.getmtime(src):
+            if (os.path.exists(out) and
+                    os.path.getmtime(out) >= max(os.path.getmtime(src), shared_mtime)):
                 skipped += 1
                 continue
             r = subprocess.run([sys.executable, COMPILE, src, out],
@@ -303,15 +312,6 @@ def main():
         if all(os.path.isfile(os.path.join(shader_dir, v[1])) for v in variants):
             wrapper_dir = os.path.join(out_dir, "_dhr_wrappers")
             os.makedirs(wrapper_dir, exist_ok=True)
-            # The variants share a handful of .xesli bodies via #include; rather
-            # than track that graph, treat the newest .xesli in the dir as the
-            # source timestamp so editing any body forces a rebuild.
-            newest_src = 0.0
-            for name in os.listdir(shader_dir):
-                if name.endswith(".xesli"):
-                    newest_src = max(
-                        newest_src,
-                        os.path.getmtime(os.path.join(shader_dir, name)))
             for ident, entry, defines in variants:
                 out = os.path.join(out_dir, ident + ".h")
                 # The wrapper's basename minus ".<stage>" becomes the
@@ -331,7 +331,7 @@ def main():
                     with open(wrapper, "w") as wf:
                         wf.write(wrapper_contents)
                 if (os.path.exists(out) and
-                        os.path.getmtime(out) >= newest_src):
+                        os.path.getmtime(out) >= shared_mtime):
                     skipped += 1
                     continue
                 cmd = [sys.executable, COMPILE, wrapper, out]
