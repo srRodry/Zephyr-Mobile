@@ -26,6 +26,12 @@ DECLARE_bool(memexport_enable);
 DECLARE_bool(shared_memory_zero_copy);
 DECLARE_string(readback_resolve);
 
+DEFINE_bool(vulkan_guest_ram_import, true,
+            "Allow importing guest RAM via VK_EXT_external_memory_host. "
+            "Disable for driver comparison or to avoid imported memory in "
+            "zero-copy, memory export and readback. Read at startup.",
+            "Vulkan");
+
 DEFINE_bool(vulkan_sparse_shared_memory, true,
             "Enable sparse binding for shared memory emulation. Disabling it "
             "increases video memory usage - a 512 MB buffer is created - but "
@@ -83,9 +89,9 @@ bool VulkanSharedMemory::Initialize() {
   // sparse/device-local paths below are skipped.
   if (cvars::shared_memory_zero_copy && TryInitializeZeroCopy()) {
     disjoint_draws_.Clear();
-  disjoint_draws_active_ = false;
-  disjoint_use_calls_skipped_ = 0;
-  last_usage_ = Usage::kTransferDestination;
+    disjoint_draws_active_ = false;
+    disjoint_use_calls_skipped_ = 0;
+    last_usage_ = Usage::kTransferDestination;
     last_written_range_ = std::make_pair<uint32_t, uint32_t>(0, 0);
     upload_buffer_pool_ = std::make_unique<ui::vulkan::VulkanUploadBufferPool>(
         vulkan_device, VK_BUFFER_USAGE_TRANSFER_SRC_BIT,
@@ -319,6 +325,10 @@ bool VulkanSharedMemory::Initialize() {
 
 bool VulkanSharedMemory::CreateImportedGuestRamBuffer(
     VkBuffer& out_buffer, VkDeviceMemory& out_memory) {
+  if (!cvars::vulkan_guest_ram_import) {
+    XELOGI("Shared memory host import: disabled by configuration");
+    return false;
+  }
   const ui::vulkan::VulkanDevice* const vulkan_device =
       command_processor_.GetVulkanDevice();
   const ui::vulkan::VulkanDevice::Functions& dfn = vulkan_device->functions();

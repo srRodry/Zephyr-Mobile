@@ -513,6 +513,10 @@ void Emulator::ShutdownSubsystems() {
 }
 
 X_STATUS Emulator::TerminateTitle() {
+  {
+    std::lock_guard<std::mutex> lock(active_executable_mutex_);
+    active_executable_.clear();
+  }
   if (!is_title_open()) {
     return X_STATUS_UNSUCCESSFUL;
   }
@@ -747,6 +751,14 @@ X_STATUS Emulator::LaunchXexFile(const std::filesystem::path& path) {
   // Launch the game.
   auto fs_path = fmt::format("{}\\", kDefaultGameSymbolicLink) +
                  xe::path_to_utf8(file_name);
+  // Extracted XEX folders must honor the same override as disc/container boots.
+  // Keep the original filename when no override was requested (direct XEX boot).
+  if (!cvars::launch_module.empty()) {
+    fs_path = FindLaunchModule();
+  }
+  XELOGI("LaunchXexFile: requested='{}', resolved='{}'", cvars::launch_module,
+         fs_path);
+  // An explicit missing module is an error, never a silent default.xex fallback.
   X_STATUS result = CompleteLaunch(path, fs_path);
 
   if (XFAILED(result)) {
@@ -1437,8 +1449,11 @@ void Emulator::Pause() {
   // their own waits. Suspending threads mid-operation loses in-flight
   // cross-thread completions (permanent Skate 3 deadlock). Audio first so an
   // in-flight guest audio callback drains while the CP and vblank are live.
+  XELOGI("Pause: waiting for audio worker and decoder");
   audio_system_->Pause();
+  XELOGI("Pause: audio acknowledged; waiting for GPU packet boundary");
   graphics_system_->Pause();
+  XELOGI("Pause: GPU acknowledged");
 
   XELOGI("! EMULATOR PAUSED !");
 }
@@ -1681,6 +1696,33 @@ void Emulator::RelaunchTitle(const std::string& host_path,
          static_cast<void*>(graphics_system() ? graphics_system()->presenter()
                                               : nullptr));
 #endif
+
+  // The fresh command processor sets up its context on its own worker thread,
+  // which can still be at it (seconds on slow devices) when LaunchPath below
+  // has the title running. The title's first ring packets then sit
+  // unconsumed, which hardware never lets happen: Minecraft: Story Mode -
+  // Season Two (584114C6) tiles a texture over its own just-submitted ring
+  // during D3D setup, the command processor later parses that texture as
+  // packets (ExecutePacketType0 overflow at the ring start), and on the
+  // Qualcomm driver the GPU never shows a frame. A boot has the command
+  // processor ready long before the title runs; wait for it here too.
+  if (graphics_system_ && graphics_system_->command_processor()) {
+    const auto wait_begin = std::chrono::steady_clock::now();
+    const bool ready = graphics_system_->command_processor()->WaitForWorkerReady(
+        std::chrono::seconds(30));
+    const auto waited_ms =
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - wait_begin)
+            .count();
+    if (ready) {
+      XELOGI("RelaunchTitle: command processor ready after {} ms", waited_ms);
+    } else {
+      XELOGW(
+          "RelaunchTitle: command processor not ready after {} ms; launching "
+          "anyway",
+          waited_ms);
+    }
+  }
 
   // Populate launch data on the fresh xam module.
   auto xam_new =
@@ -2421,6 +2463,11 @@ X_STATUS Emulator::CompleteLaunch(const std::filesystem::path& path,
     file_system_->RegisterDevice(std::move(null_device));
   }
 
+  // Reset the diagnostic snapshot before attempting any new executable.
+  {
+    std::lock_guard<std::mutex> lock(active_executable_mutex_);
+    active_executable_.clear();
+  }
   // Reset state.
   title_id_ = std::nullopt;
   title_name_ = "";
@@ -2622,6 +2669,11 @@ X_STATUS Emulator::CompleteLaunch(const std::filesystem::path& path,
     return X_STATUS_UNSUCCESSFUL;
   }
   main_thread_ = main_thread;
+  {
+    std::lock_guard<std::mutex> lock(active_executable_mutex_);
+    active_executable_ = module->path();
+    XELOGI("Executable loaded: {}", active_executable_);
+  }
   on_launch(title_id_.value(), title_name_);
 
   // Plugins must be loaded after calling LaunchModule() and

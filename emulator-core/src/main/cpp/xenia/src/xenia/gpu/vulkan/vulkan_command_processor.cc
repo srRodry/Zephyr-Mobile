@@ -26,11 +26,13 @@
 #endif
 
 #include "xenia/base/assert.h"
+#include "xenia/base/bit_range.h"
 #include "xenia/base/byte_order.h"
 #include "xenia/base/filesystem.h"
 #include "xenia/base/frame_stats.h"
 #include "xenia/base/logging.h"
 #include "xenia/base/math.h"
+#include "xenia/base/zephyr_edge30_policy.h"
 #include "xenia/base/memory.h"
 #include "xenia/base/profiling.h"
 #include "xenia/base/xxhash.h"
@@ -75,6 +77,7 @@ DECLARE_bool(vulkan_texture_load_levels_to_image);
 DECLARE_int32(vulkan_skip_gpu_written_texture_loads);
 DECLARE_bool(readback_resolve_uma_read_watch);
 DECLARE_int32(readback_resolve_uma_read_watch_min_kb);
+DECLARE_bool(texture_lookup_memo);
 DECLARE_bool(texture_partial_reload);
 DECLARE_bool(texture_integer_num_format);
 DECLARE_bool(vulkan_direct_host_resolve);
@@ -496,6 +499,8 @@ void PollDebugPropertyOverrides(CommandProcessor& command_processor) {
   PollDebugPropertyOverride("debug.xendroid.partial_reload",
                             "texture_partial_reload",
                             cvars::texture_partial_reload);
+  PollDebugPropertyOverride("debug.xendroid.lookup_memo", "texture_lookup_memo",
+                            cvars::texture_lookup_memo);
   PollDebugPropertyOverride("debug.xendroid.texload_levels",
                             "vulkan_texture_load_levels_to_image",
                             cvars::vulkan_texture_load_levels_to_image);
@@ -2188,7 +2193,8 @@ bool VulkanCommandProcessor::SetupContext() {
   }
   // Per-resolve GPU timestamps, ring-buffered per submission; only meaningful
   // alongside the per-submission pair above.
-  if (frame_timestamp_mapping_ && cvars::log_gpu_frame_time_breakdown_passes) {
+  if (frame_timestamp_mapping_ && xe::edge30::DetailedGpuTiming(
+          cvars::log_gpu_frame_time_breakdown_passes)) {
     VkQueryPoolCreateInfo resolve_ts_pool_info = {
         VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
     resolve_ts_pool_info.queryType = VK_QUERY_TYPE_TIMESTAMP;
@@ -2218,7 +2224,8 @@ bool VulkanCommandProcessor::SetupContext() {
     }
   }
   // Per-render-pass timestamps, bucketed by framebuffer extent.
-  if (frame_timestamp_mapping_ && cvars::log_gpu_frame_time_breakdown_passes) {
+  if (frame_timestamp_mapping_ && xe::edge30::DetailedGpuTiming(
+          cvars::log_gpu_frame_time_breakdown_passes)) {
     VkQueryPoolCreateInfo pass_ts_pool_info = {
         VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO};
     pass_ts_pool_info.queryType = VK_QUERY_TYPE_TIMESTAMP;
@@ -2587,27 +2594,21 @@ void VulkanCommandProcessor::WriteShaderConstantsFromMem(
     uint32_t end_map_index =
         (start_index + num_registers + 3 - XE_GPU_REG_SHADER_CONSTANT_000_X) >>
         2;
-    if (current_constant_buffers_up_to_date_ & kFloatVertexBit) {
-      uint32_t vertex_end = std::min(end_map_index, UINT32_C(256));
-      for (uint32_t i = map_index; i < vertex_end; ++i) {
-        if (current_float_constant_map_vertex_[i >> 6] &
-            (UINT64_C(1) << (i & 63))) {
-          current_constant_buffers_up_to_date_ &= ~kFloatVertexBit;
-          break;
-        }
-      }
+    const uint32_t vertex_end = std::min(end_map_index, UINT32_C(256));
+    if ((current_constant_buffers_up_to_date_ & kFloatVertexBit) &&
+        map_index < vertex_end &&
+        xe::bit_range::AnySetInRange(current_float_constant_map_vertex_,
+                                     map_index, vertex_end - map_index)) {
+      current_constant_buffers_up_to_date_ &= ~kFloatVertexBit;
     }
-    if (end_map_index > 256 &&
-        (current_constant_buffers_up_to_date_ & kFloatPixelBit)) {
-      for (uint32_t i = std::max(map_index, UINT32_C(256)); i < end_map_index;
-           ++i) {
-        uint32_t pixel_index = i - 256;
-        if (current_float_constant_map_pixel_[pixel_index >> 6] &
-            (UINT64_C(1) << (pixel_index & 63))) {
-          current_constant_buffers_up_to_date_ &= ~kFloatPixelBit;
-          break;
-        }
-      }
+    const uint32_t pixel_start = std::max(map_index, UINT32_C(256));
+    const uint32_t pixel_end = std::min(end_map_index, UINT32_C(512));
+    if ((current_constant_buffers_up_to_date_ & kFloatPixelBit) &&
+        pixel_start < pixel_end &&
+        xe::bit_range::AnySetInRange(current_float_constant_map_pixel_,
+                                     pixel_start - 256,
+                                     pixel_end - pixel_start)) {
+      current_constant_buffers_up_to_date_ &= ~kFloatPixelBit;
     }
   }
   xe::copy_and_swap_32_unaligned(&register_file_->values[start_index], base,

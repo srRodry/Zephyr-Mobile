@@ -1113,6 +1113,25 @@ bool PrimitiveProcessor::IsResetUsed(const uint16_t* source, uint32_t count,
   if (count >= kSimdVectorU16Elements) {
     SimdVectorU16 reset_index_guest_endian_simd =
         ReplicateU16(reset_index_guest_endian);
+#if XE_ARCH_ARM64
+    // Check four vectors per reduction for long buffers without a restart.
+    constexpr uint32_t kBatchElements = 4 * kSimdVectorU16Elements;
+    while (count >= kBatchElements) {
+      const auto matches = [&](uint32_t offset) {
+        const auto indices = LoadAlignedVectorU16(source + offset);
+        return vceqq_u16(indices,
+                         reset_index_guest_endian_simd);
+      };
+      const auto first = vorrq_u16(matches(0), matches(kSimdVectorU16Elements));
+      const auto last = vorrq_u16(matches(2 * kSimdVectorU16Elements),
+                                    matches(3 * kSimdVectorU16Elements));
+      if (vmaxvq_u16(vorrq_u16(first, last))) {
+        return true;
+      }
+      source += kBatchElements;
+      count -= kBatchElements;
+    }
+#endif  // XE_ARCH_ARM64
     while (count >= kSimdVectorU16Elements) {
       count -= kSimdVectorU16Elements;
       SimdVectorU16 source_simd = LoadAlignedVectorU16(source);
@@ -1244,6 +1263,26 @@ bool PrimitiveProcessor::IsResetUsed(const uint32_t* source, uint32_t count,
   if (count >= kSimdVectorU32Elements) {
     SimdVectorU32 reset_index_guest_endian_simd =
         ReplicateU32(reset_index_guest_endian);
+#if XE_ARCH_ARM64
+    // Check four vectors per reduction for long buffers without a restart.
+    constexpr uint32_t kBatchElements = 4 * kSimdVectorU32Elements;
+    const auto index_mask = ReplicateU32(low_bits_mask_guest_endian);
+    while (count >= kBatchElements) {
+      const auto matches = [&](uint32_t offset) {
+        const auto indices = LoadAlignedVectorU32(source + offset);
+        return vceqq_u32(vandq_u32(indices, index_mask),
+                         reset_index_guest_endian_simd);
+      };
+      const auto first = vorrq_u32(matches(0), matches(kSimdVectorU32Elements));
+      const auto last = vorrq_u32(matches(2 * kSimdVectorU32Elements),
+                                    matches(3 * kSimdVectorU32Elements));
+      if (vmaxvq_u32(vorrq_u32(first, last))) {
+        return true;
+      }
+      source += kBatchElements;
+      count -= kBatchElements;
+    }
+#endif  // XE_ARCH_ARM64
     while (count >= kSimdVectorU32Elements) {
       count -= kSimdVectorU32Elements;
       SimdVectorU32 source_simd = LoadAlignedVectorU32(source);

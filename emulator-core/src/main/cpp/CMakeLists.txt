@@ -10,7 +10,19 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
 # Global compile options applied to every target in this build.
-add_compile_options(-march=armv8-a)
+option(ZEPHYR_EDGE30_ULTRA "Dedicated Snapdragon SM8475 / Adreno 730 beta" OFF)
+if(ZEPHYR_EDGE30_ULTRA)
+    if(NOT ANDROID OR NOT ANDROID_ABI STREQUAL "arm64-v8a")
+        message(FATAL_ERROR "Edge 30 Ultra build requires Android arm64-v8a")
+    endif()
+    # Qualcomm's shipping ISA, not the full optional Armv9/SVE feature set.
+    # All X2/A710/A510 cores may execute this code; tuning never pins a thread.
+    add_compile_options(-march=armv8.2-a+fp16+dotprod+lse -mtune=cortex-x2 -mno-outline-atomics)
+    add_compile_definitions(ZEPHYR_EDGE30_ULTRA=1)
+    message(STATUS "Zephyr target: Edge 30 Ultra SM8475; X2 tuning, inline LSE, no SVE")
+else()
+    add_compile_options(-march=armv8-a)
+endif()
 add_compile_options(-stdlib=libc++)
 add_compile_options(-fno-omit-frame-pointer)
 add_compile_options(-funwind-tables)
@@ -87,6 +99,20 @@ if(NOT XE_PYTHON3)
     message(FATAL_ERROR "python3 not found; required to generate SPIR-V shader bytecode.")
 endif()
 set(_xe_shader_root "${CMAKE_CURRENT_SOURCE_DIR}/xenia/src/xenia")
+# The generator runs during configuration. Track sources and shared shader
+# bodies so incremental builds regenerate SPIR-V after an edit.
+set(_xe_shader_inputs)
+foreach(_xe_shader_dir gpu ui)
+    file(GLOB _xe_shader_dir_inputs CONFIGURE_DEPENDS
+        "${_xe_shader_root}/${_xe_shader_dir}/shaders/*.slang"
+        "${_xe_shader_root}/${_xe_shader_dir}/shaders/*.xesl"
+        "${_xe_shader_root}/${_xe_shader_dir}/shaders/*.xesli"
+        "${_xe_shader_root}/${_xe_shader_dir}/shaders/*.glsl"
+        "${_xe_shader_root}/${_xe_shader_dir}/shaders/*.glsli"
+        "${_xe_shader_root}/${_xe_shader_dir}/shaders/*.hlsli")
+    list(APPEND _xe_shader_inputs ${_xe_shader_dir_inputs})
+endforeach()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${_xe_shader_inputs})
 execute_process(
     COMMAND "${XE_PYTHON3}"
             "${CMAKE_CURRENT_SOURCE_DIR}/xenia/tools/build/gen_android_spirv.py"

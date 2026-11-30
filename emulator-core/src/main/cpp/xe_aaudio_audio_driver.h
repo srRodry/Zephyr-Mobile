@@ -77,6 +77,7 @@ class AAudioAudioDriver : public AudioDriver {
   AAudioStreamBuilder* builder_ = nullptr;
   AAudioStream* stream_ = nullptr;
   bool stream_initialized_ = false;
+  bool paused_ = false;  // Protected by stream_mutex_.
   // Serializes stream lifecycle. The data callback uses its `stream` argument,
   // not stream_, so it never takes this.
   std::mutex stream_mutex_ = {};
