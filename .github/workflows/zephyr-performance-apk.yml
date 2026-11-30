@@ -454,7 +454,7 @@ jobs:
             '<!-- update-summary:pt-BR',
             '- Vulkan: checagem mais barata das constantes usadas pelos shaders.',
             '- Compatibilidade: fallback de planos de recorte e descarte para GPUs que não oferecem esses recursos Vulkan.',
-            '- Interface: ações roláveis em retrato e margem de segurança no menu durante o jogo.',
+            '- Interface: ações roláveis em retrato, margem segura no menu de jogo e desenho da vitrine reutilizado.',
             '-->',
             'Beta Research baseada na versão 1.0.1. O desempenho e o comportamento visual aguardam teste no aparelho.',
             'Pacote: xendroid.compose.zephyr.research',

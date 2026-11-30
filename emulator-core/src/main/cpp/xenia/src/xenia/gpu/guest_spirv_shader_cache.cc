@@ -9,6 +9,7 @@
 
 #include "xenia/gpu/guest_spirv_shader_cache.h"
 
+#include <atomic>
 #include <thread>
 
 #include "xenia/base/assert.h"
@@ -103,9 +104,8 @@ uint64_t GuestSpirvShaderCache::GetVertexShaderModification(
       !(modification.vertex.user_clip_plane_cull
             ? translator_features.cull_distance
             : translator_features.clip_distance)) {
-    static bool logged = false;
-    if (!logged) {
-      logged = true;
+    static std::atomic_flag logged;
+    if (!logged.test_and_set(std::memory_order_relaxed)) {
       XELOGW(
           "Vulkan device lacks shader{}Distance - dropping guest user clip "
           "planes (PA_CL_CLIP_CNTL ucp_ena {:02X})",

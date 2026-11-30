@@ -1,7 +1,6 @@
 package xendroid.compose.ui.library
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,6 +18,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
@@ -135,18 +135,31 @@ internal fun LibraryFeaturedGame(
         .zephyrSurface(emphasized = true).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)) {
         // All covers are real entries, bounded to four neighbours. Decorative arcs carry no data.
-        BoxWithConstraints(Modifier.fillMaxWidth().height(232.dp), contentAlignment = Alignment.Center) {
-            Canvas(Modifier.fillMaxSize()) {
+        BoxWithConstraints(
+            Modifier.fillMaxWidth().height(232.dp).drawWithCache {
                 val w = size.width * .86f
                 val h = 40.dp.toPx()
                 val topLeft = Offset((size.width - w) / 2, size.height - h)
-                drawOval(Brush.radialGradient(listOf(c.acc.copy(alpha = .16f), Color.Transparent),
-                    center = Offset(size.width / 2, size.height - h / 2), radius = w / 2), topLeft, Size(w, h))
-                drawOval(Color(0xFF06150F), topLeft + Offset(0f, 5.dp.toPx()), Size(w, h))
-                drawOval(c.acc.copy(alpha = .55f), topLeft, Size(w, h), style = Stroke(1.5.dp.toPx()))
-                drawOval(c.acc.copy(alpha = .16f), topLeft + Offset(w * .12f, h * .18f),
-                    Size(w * .76f, h * .64f), style = Stroke(1.dp.toPx()))
-            }
+                val floorSize = Size(w, h)
+                val floorShadow = topLeft + Offset(0f, 5.dp.toPx())
+                val innerTopLeft = topLeft + Offset(w * .12f, h * .18f)
+                val innerSize = Size(w * .76f, h * .64f)
+                val glow = Brush.radialGradient(
+                    listOf(c.acc.copy(alpha = .16f), Color.Transparent),
+                    center = Offset(size.width / 2, size.height - h / 2),
+                    radius = (w / 2).coerceAtLeast(1f),
+                )
+                val outerStroke = Stroke(1.5.dp.toPx())
+                val innerStroke = Stroke(1.dp.toPx())
+                onDrawBehind {
+                    drawOval(glow, topLeft, floorSize)
+                    drawOval(Color(0xFF06150F), floorShadow, floorSize)
+                    drawOval(c.acc.copy(alpha = .55f), topLeft, floorSize, style = outerStroke)
+                    drawOval(c.acc.copy(alpha = .16f), innerTopLeft, innerSize, style = innerStroke)
+                }
+            },
+            contentAlignment = Alignment.Center,
+        ) {
             val coverWidth = (maxWidth * .42f).coerceIn(110.dp, 154.dp)
             nearby.take(4).forEachIndexed { index, (neighbour, neighbourArt) ->
                 val side = if (index % 2 == 0) -1 else 1
