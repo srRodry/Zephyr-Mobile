@@ -14,6 +14,7 @@ import subprocess
 
 SOURCES = (
     'emulator-core/src/main/cpp/xenia/src/xenia/gpu/command_processor.cc',
+    'emulator-core/src/main/cpp/xenia/src/xenia/gpu/primitive_processor.cc',
     'emulator-core/src/main/cpp/xenia/src/xenia/base/logging.cc',
     'emulator-core/src/main/cpp/xenia/src/xenia/kernel/kernel_state.cc',
     'emulator-core/src/main/cpp/xenia/src/xenia/kernel/xobject.cc',

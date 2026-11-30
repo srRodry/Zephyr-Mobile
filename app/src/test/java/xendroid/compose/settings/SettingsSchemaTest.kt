@@ -13,20 +13,20 @@ class SettingsSchemaTest {
 
     private val all = SettingsSchema.allSettings
 
-    // Verified inventory: 177 entries in beta2, plus the round3 texture lookup memo.
+    // Verified inventory: 177 entries in beta2, plus the texture lookup memo and guest RAM import toggle.
     // Includes disjoint memexport barriers and structured shader jumps from beta1.
     // Display|host_present_from_non_ui_thread is intentionally absent (forced true natively).
-    @Test fun total_entry_count_is_178() {
-        assertEquals(178, all.size)
+    @Test fun total_entry_count_is_179() {
+        assertEquals(179, all.size)
         assertEquals(
-            178,
+            179,
             all.count { it is Setting.Bool } + all.count { it is Setting.IntRange } +
                 all.count { it is Setting.ListChoice } + all.count { it is Setting.Action } + all.count { it is Setting.Text },
         )
     }
 
     @Test fun counts_by_type_match_verified_inventory() {
-        assertEquals(124, all.count { it is Setting.Bool })        // Includes the two beta1 experiments and round3 texture memo.
+        assertEquals(125, all.count { it is Setting.Bool })        // Includes the two beta1 experiments and round3 texture memo.
         assertEquals(20, all.count { it is Setting.IntRange })     // 14 + 6 new
         assertEquals(30, all.count { it is Setting.ListChoice })   // 27 + 3 new
         assertEquals(2, all.count { it is Setting.Action })
@@ -40,6 +40,7 @@ class SettingsSchemaTest {
             assertEquals(key, def, it.default); assertEquals(key, min, it.min); assertEquals(key, max, it.max)
         }
         b("GPU|texture_lookup_memo", true)
+        b("Vulkan|vulkan_guest_ram_import", true)
         i("Video|internal_display_resolution_x", 1280, 1, 1920)
         i("Video|internal_display_resolution_y", 720, 1, 1080)
         i("Display|postprocess_ffx_fsr_max_upsampling_passes", 1, 1, 4)
