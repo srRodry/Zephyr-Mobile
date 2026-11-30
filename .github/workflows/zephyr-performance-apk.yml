@@ -10,7 +10,6 @@ on:
       - '**.md'
       - 'docs/**'
       - 'performance-tests/**'
-      - 'tools/**'
       - '.github/ISSUE_TEMPLATE/**'
       - '.github/workflows/cache-cleanup.yml'
       - '.github/workflows/checks.yml'
