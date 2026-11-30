@@ -5,7 +5,7 @@ name: Zephyr performance beta APK
 
 on:
   push:
-    branches: [perf/edge30-beta1, integration/zephyr-beta2, research/optimization-round3, research/edge30-diagnostics-audit-20261117, research/native-recomp-semantics-20261118, research/army-tdc-native-hotpath-20261118, research/edge30-performance-swarm-20261119, research/edge30-design-army-preview]
+    branches: [perf/edge30-beta1, integration/zephyr-beta2, research/optimization-round3, research/edge30-diagnostics-audit-20261117, research/native-recomp-semantics-20261118, research/army-tdc-native-hotpath-20261118, research/edge30-performance-swarm-20261119, research/edge30-design-army-preview, research/xenolith-refinements]
     paths-ignore:
       - '**.md'
       - 'docs/**'
@@ -28,7 +28,7 @@ concurrency:
 jobs:
   preview-ui:
     name: Validate Preview interface
-    if: ${{ github.ref_name == 'research/edge30-design-army-preview' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[zephyr-apk]')) }}
+    if: ${{ (github.ref_name == 'research/edge30-design-army-preview' || github.ref_name == 'research/xenolith-refinements') && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[zephyr-apk]')) }}
     uses: ./.github/workflows/zephyr-ui-check.yml
     permissions:
       contents: read
@@ -36,7 +36,7 @@ jobs:
   apk:
     name: APK (arm64-v8a)
     needs: preview-ui
-    if: ${{ !cancelled() && (github.ref_name != 'research/edge30-design-army-preview' || needs.preview-ui.result == 'success') && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[zephyr-apk]')) }}
+    if: ${{ !cancelled() && ((github.ref_name != 'research/edge30-design-army-preview' && github.ref_name != 'research/xenolith-refinements') || needs.preview-ui.result == 'success') && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[zephyr-apk]')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 300
 
@@ -72,7 +72,7 @@ jobs:
     - name: Build settings
       id: cfg
       env:
-        RESEARCH_ARM: ${{ github.ref_name == 'research/edge30-design-army-preview' && 'edge30-design-army' || github.ref_name == 'research/edge30-performance-swarm-20261119' && 'edge30-swarm' || github.ref_name == 'research/army-tdc-native-hotpath-20261118' && 'beta18-army-tdc' || github.ref_name == 'research/native-recomp-semantics-20261118' && 'beta17-ppc-native' || github.ref_name == 'research/edge30-diagnostics-audit-20261117' && 'beta16-edge30' || github.ref_name == 'research/optimization-round3' && 'beta15-chrome' || github.ref_name == 'integration/zephyr-beta2' && 'beta2' || 'beta1' }}
+        RESEARCH_ARM: ${{ github.ref_name == 'research/xenolith-refinements' && 'xenolith-refinements' || github.ref_name == 'research/edge30-design-army-preview' && 'edge30-design-army' || github.ref_name == 'research/edge30-performance-swarm-20261119' && 'edge30-swarm' || github.ref_name == 'research/army-tdc-native-hotpath-20261118' && 'beta18-army-tdc' || github.ref_name == 'research/native-recomp-semantics-20261118' && 'beta17-ppc-native' || github.ref_name == 'research/edge30-diagnostics-audit-20261117' && 'beta16-edge30' || github.ref_name == 'research/optimization-round3' && 'beta15-chrome' || github.ref_name == 'integration/zephyr-beta2' && 'beta2' || 'beta1' }}
       run: |
         git config --global --add safe.directory "$GITHUB_WORKSPACE"
         sha=$(git rev-parse --short=8 HEAD)
@@ -80,7 +80,7 @@ jobs:
         name="Zephyr-Performance_${RESEARCH_ARM}_$sha"
         package=xendroid.compose.zephyr.research
         package_args="-PzephyrEdge30Ultra -PxendroidReleaseIdSuffix=.zephyr.research -PxendroidUpdateRepo=srRodry/Zephyr-Mobile"
-        if [[ "$GITHUB_EVENT_NAME" != push ]] || ! jq -e '.head_commit.message | contains("[zephyr-stable]")' "$GITHUB_EVENT_PATH" >/dev/null; then
+        if [[ "$GITHUB_REF_NAME" != research/xenolith-refinements ]] && { [[ "$GITHUB_EVENT_NAME" != push ]] || ! jq -e '.head_commit.message | contains("[zephyr-stable]")' "$GITHUB_EVENT_PATH" >/dev/null; }; then
           package_args+=" -PxendroidReleaseDebuggable"
         fi
         {
@@ -169,6 +169,7 @@ jobs:
 
     - name: Validate native optimization invariants
       run: |
+        python3 tools/test-vulkan-constant-range.py
         python3 tools/test-shared-page-refresh.py
         python3 tools/test-memexport-page-bitmap.py
         python3 tools/test-army-quirk.py
@@ -200,7 +201,7 @@ jobs:
         "$cache_test_dir/test" "$cache_test_dir/data"
 
     - name: Validate shared navigation before packaging
-      if: ${{ github.ref_name != 'research/edge30-design-army-preview' }}
+      if: ${{ github.ref_name != 'research/edge30-design-army-preview' && github.ref_name != 'research/xenolith-refinements' }}
       run: |
         bash ./gradlew :app:testUitestUnitTest --no-daemon --stacktrace \
           --tests 'xendroid.compose.core.PresenterPerformanceHintsTest' \
@@ -447,8 +448,20 @@ jobs:
           const digest = crypto.createHash('sha256').update(bytes).digest('hex');
           const checksums = process.env.NAME + '.sha256';
           fs.writeFileSync(checksums, digest + '  ' + apk + '\n');
-          const stable = context.eventName === 'push' && context.payload.head_commit.message.includes('[zephyr-stable]');
-          const body = stable ? ["## Zephyr-Mobile 1.0.1","- Hotfix Army TDC: retirado o override experimental de upload de texturas que desativava o caminho Vulkan otimizado. Ganho de FPS e comportamento visual aguardam medição no aparelho.","- Temas Azul e Verde em Configurações → Interface, com escolha persistente. Biblioteca em grade, cartões alinhados, seleção animada e navegação por toque e controle.","- Limite opcional de 20 FPS para reduzir a carga. Descarte linear de pipelines Vulkan e menos logs e medições no caminho de renderização.","- Áudio: removida espera redundante na consulta de volume. Black Ops II usa perfil Turnip sysmem, três trabalhadores de pipeline, XMA alternativo e margem de 3 dB antes do limitador. Cortes em cenas pesadas ainda podem ocorrer.","","### Army of TWO: The Devil’s Cartel","A campanha chegou ao ponto jogável com correções de formatos inteiros e iluminação HDR, leitura seletiva de resolves, sincronização das exportações de memória e preservação de desenhos durante a compilação de shaders e pipelines.","**Recomendação atual: Snapdragon 8 Gen 2 ou superior**, com Turnip compatível. Fumaça em blocos e piscadas no cenário ainda estão em investigação.","","Obrigado ao Xendroid+ e aos seus contribuidores pela base que deu origem ao Zephyr-Mobile. https://github.com/phforner0/Xendroid-Plus"].join('\n') : [
+          const xenolithBeta = context.ref === 'refs/heads/research/xenolith-refinements';
+          const stable = !xenolithBeta && context.eventName === 'push' && context.payload.head_commit.message.includes('[zephyr-stable]');
+          const body = xenolithBeta ? [
+            '<!-- update-summary:pt-BR',
+            '- Vulkan: checagem mais barata das constantes usadas pelos shaders.',
+            '- Compatibilidade: fallback de planos de recorte e descarte para GPUs que não oferecem esses recursos Vulkan.',
+            '- Interface: ações roláveis em retrato e margem de segurança no menu durante o jogo.',
+            '-->',
+            'Beta Research baseada na versão 1.0.1. O desempenho e o comportamento visual aguardam teste no aparelho.',
+            'Pacote: xendroid.compose.zephyr.research',
+            'VersionCode: ' + versionCode,
+            'Código-fonte: https://github.com/' + context.repo.owner + '/' + context.repo.repo + '/tree/' + context.sha,
+            'SHA-256: ' + digest,
+          ].join('\n') : stable ? ["## Zephyr-Mobile 1.0.1","- Hotfix Army TDC: retirado o override experimental de upload de texturas que desativava o caminho Vulkan otimizado. Ganho de FPS e comportamento visual aguardam medição no aparelho.","- Temas Azul e Verde em Configurações → Interface, com escolha persistente. Biblioteca em grade, cartões alinhados, seleção animada e navegação por toque e controle.","- Limite opcional de 20 FPS para reduzir a carga. Descarte linear de pipelines Vulkan e menos logs e medições no caminho de renderização.","- Áudio: removida espera redundante na consulta de volume. Black Ops II usa perfil Turnip sysmem, três trabalhadores de pipeline, XMA alternativo e margem de 3 dB antes do limitador. Cortes em cenas pesadas ainda podem ocorrer.","","### Army of TWO: The Devil’s Cartel","A campanha chegou ao ponto jogável com correções de formatos inteiros e iluminação HDR, leitura seletiva de resolves, sincronização das exportações de memória e preservação de desenhos durante a compilação de shaders e pipelines.","**Recomendação atual: Snapdragon 8 Gen 2 ou superior**, com Turnip compatível. Fumaça em blocos e piscadas no cenário ainda estão em investigação.","","Obrigado ao Xendroid+ e aos seus contribuidores pela base que deu origem ao Zephyr-Mobile. https://github.com/phforner0/Xendroid-Plus"].join('\n') : [
             '<!-- update-summary:pt-BR',
             ...(designPreview ? [
               '- Army TDC: correções de iluminação, resolves e sincronização da exportação de memória.',
@@ -533,7 +546,7 @@ jobs:
             if (error.status !== 404) throw error;
             release = (await github.rest.repos.createRelease({
               ...context.repo, tag_name: tag, target_commitish: context.sha,
-              name: stable ? 'Zephyr-Mobile 1.0.1' : 'Zephyr-Mobile ' + (designPreview ? 'Preview — Army TDC, Black Ops II e interface' : edge30Swarm ? 'Research — Army TDC Vulkan' : armyTdc ? 'beta 18 — Army TDC native diagnostics' : nativeRecomp ? 'beta 17 — PPC native semantics' : edge30Audit ? 'beta 16 — Edge30 diagnostics' : 'beta 15') + ' — build ' + context.runNumber,
+              name: stable ? 'Zephyr-Mobile 1.0.1' : 'Zephyr-Mobile ' + (xenolithBeta ? 'Beta Research — Vulkan e interface' : designPreview ? 'Preview — Army TDC, Black Ops II e interface' : edge30Swarm ? 'Research — Army TDC Vulkan' : armyTdc ? 'beta 18 — Army TDC native diagnostics' : nativeRecomp ? 'beta 17 — PPC native semantics' : edge30Audit ? 'beta 16 — Edge30 diagnostics' : 'beta 15') + ' — build ' + context.runNumber,
               body, draft: true, prerelease: !stable
             })).data;
           }
