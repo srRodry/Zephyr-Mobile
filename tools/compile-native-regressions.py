@@ -26,7 +26,6 @@ SOURCES = (
     'emulator-core/src/main/cpp/xenia/src/xenia/cpu/backend/a64/a64_seq_vector.cc',
     'emulator-core/src/main/cpp/xenia/src/xenia/gpu/texture_cache.cc',
     'emulator-core/src/main/cpp/xenia/src/xenia/gpu/primitive_processor.cc',
-    'emulator-core/src/main/cpp/xenia/src/xenia/gpu/command_processor.cc',
     'emulator-core/src/main/cpp/xenia/src/xenia/kernel/xboxkrnl/xboxkrnl_video.cc',
     'emulator-core/src/main/cpp/xenia/src/xenia/kernel/xboxkrnl/xboxkrnl_modules.cc',
     'emulator-core/src/main/cpp/xenia/src/xenia/gpu/shared_memory.cc',
