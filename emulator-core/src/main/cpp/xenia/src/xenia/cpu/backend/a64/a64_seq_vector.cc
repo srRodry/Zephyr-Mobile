@@ -964,7 +964,6 @@ struct PERMUTE_V128
          i.src2.constant() == i.src3.constant());
     const uint8_t control_mask = same_table ? 0x0F : 0x1F;
     // rev32 of the tables replaces XORing the control with 3.
-    int zip_form = 0;
     if (i.src1.is_constant) {
       vec128_t ctrl = i.src1.constant();
       for (int k = 0; k < 16; k++) {
@@ -974,10 +973,20 @@ struct PERMUTE_V128
           vec128b(0, 16, 1, 17, 2, 18, 3, 19, 4, 20, 5, 21, 6, 22, 7, 23);
       static const vec128_t kMrglbCtrl =
           vec128b(8, 24, 9, 25, 10, 26, 11, 27, 12, 28, 13, 29, 14, 30, 15, 31);
-      zip_form = (ctrl == kMrghbCtrl) ? 1 : (ctrl == kMrglbCtrl) ? 2 : 0;
-      if (!zip_form) {
-        LoadV128Const(e, 2, ctrl);
+      if (ctrl == kMrghbCtrl || ctrl == kMrglbCtrl) {
+        // Reversing the ZIP operands cancels the per-word byte reversal.
+        // Then swap the two words within each doubleword.
+        const int a = SrcVReg(e, i.src2, 0);
+        const int b = SrcVReg(e, i.src3, 1);
+        if (ctrl == kMrghbCtrl) {
+          e.zip1(VReg(d).b16, VReg(b).b16, VReg(a).b16);
+        } else {
+          e.zip2(VReg(d).b16, VReg(b).b16, VReg(a).b16);
+        }
+        e.rev64(VReg(d).s4, VReg(d).s4);
+        return;
       }
+      LoadV128Const(e, 2, ctrl);
     } else {
       e.movi(VReg(2).b16, control_mask);
       e.and_(VReg(2).b16, VReg(i.src1.reg().getIdx()).b16, VReg(2).b16);
@@ -997,15 +1006,6 @@ struct PERMUTE_V128
     };
     load_table(i.src2, 0);
     if (!same_table) load_table(i.src3, 1);
-    if (zip_form) {
-      if (zip_form == 1) {
-        e.zip1(VReg(d).b16, VReg(0).b16, VReg(1).b16);
-      } else {
-        e.zip2(VReg(d).b16, VReg(0).b16, VReg(1).b16);
-      }
-      e.rev32(VReg(d).b16, VReg(d).b16);
-      return;
-    }
     // The source-select bit is ignored only when both inputs are identical.
     e.tbl(VReg(d).b16, VReg(0).b16, same_table ? 1 : 2, VReg(2).b16);
   }

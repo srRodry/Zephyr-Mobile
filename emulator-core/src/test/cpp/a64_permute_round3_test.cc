@@ -45,7 +45,7 @@ static void check(bool half,int mask,int dst,int ctrl,int a,int b,int pattern){
  A64Emitter e;if(half)PERMUTE_V128::EmitByInt16(e,args);else PERMUTE_V128::EmitByInt8(e,args);e.ready();
  if(!half && !mask && !pattern)assert(e.getSize()==(a==b?16:20)); // 5 actual instructions, previously 7
  if(half && pattern && !(mask&6))assert(e.getSize()==8); // ZIP + REV64
- if(!half && pattern && !(mask&6) && a!=b)assert(e.getSize()==16); // 2 REV32 + ZIP + REV32
+ if(!half && pattern && !(mask&6) && a!=b)assert(e.getSize()==8); // ZIP + REV64
  auto before=regs;execute(e,regs);assert(regs[dst]==expected);
  for(int r=4;r<32;r++)if(r!=dst)assert(regs[r]==before[r]);
 }

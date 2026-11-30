@@ -26,6 +26,7 @@
 #endif
 
 #include "xenia/base/assert.h"
+#include "xenia/base/bit_range.h"
 #include "xenia/base/byte_order.h"
 #include "xenia/base/filesystem.h"
 #include "xenia/base/frame_stats.h"
@@ -2593,27 +2594,21 @@ void VulkanCommandProcessor::WriteShaderConstantsFromMem(
     uint32_t end_map_index =
         (start_index + num_registers + 3 - XE_GPU_REG_SHADER_CONSTANT_000_X) >>
         2;
-    if (current_constant_buffers_up_to_date_ & kFloatVertexBit) {
-      uint32_t vertex_end = std::min(end_map_index, UINT32_C(256));
-      for (uint32_t i = map_index; i < vertex_end; ++i) {
-        if (current_float_constant_map_vertex_[i >> 6] &
-            (UINT64_C(1) << (i & 63))) {
-          current_constant_buffers_up_to_date_ &= ~kFloatVertexBit;
-          break;
-        }
-      }
+    const uint32_t vertex_end = std::min(end_map_index, UINT32_C(256));
+    if ((current_constant_buffers_up_to_date_ & kFloatVertexBit) &&
+        map_index < vertex_end &&
+        xe::bit_range::AnySetInRange(current_float_constant_map_vertex_,
+                                     map_index, vertex_end - map_index)) {
+      current_constant_buffers_up_to_date_ &= ~kFloatVertexBit;
     }
-    if (end_map_index > 256 &&
-        (current_constant_buffers_up_to_date_ & kFloatPixelBit)) {
-      for (uint32_t i = std::max(map_index, UINT32_C(256)); i < end_map_index;
-           ++i) {
-        uint32_t pixel_index = i - 256;
-        if (current_float_constant_map_pixel_[pixel_index >> 6] &
-            (UINT64_C(1) << (pixel_index & 63))) {
-          current_constant_buffers_up_to_date_ &= ~kFloatPixelBit;
-          break;
-        }
-      }
+    const uint32_t pixel_start = std::max(map_index, UINT32_C(256));
+    const uint32_t pixel_end = std::min(end_map_index, UINT32_C(512));
+    if ((current_constant_buffers_up_to_date_ & kFloatPixelBit) &&
+        pixel_start < pixel_end &&
+        xe::bit_range::AnySetInRange(current_float_constant_map_pixel_,
+                                     pixel_start - 256,
+                                     pixel_end - pixel_start)) {
+      current_constant_buffers_up_to_date_ &= ~kFloatPixelBit;
     }
   }
   xe::copy_and_swap_32_unaligned(&register_file_->values[start_index], base,

@@ -9,7 +9,7 @@
 
 #include "xenia/gpu/guest_spirv_shader_cache.h"
 
-#include <thread>
+#include <atomic>
 
 #include "xenia/base/assert.h"
 #include "xenia/base/cvar.h"
@@ -88,6 +88,36 @@ uint64_t GuestSpirvShaderCache::GetVertexShaderModification(
   modification.vertex.vertex_kill_and =
       uint32_t((shader.writes_point_size_edge_flag_kill_vertex() & 0b100) &&
                !pa_cl_clip_cntl.vtx_kill_or);
+
+  // ClipDistance / CullDistance outputs need shaderClipDistance /
+  // shaderCullDistance. Arm Mali (Mali-G615 r44p1 reports both as false and
+  // maxClipDistances 0) crashes in its shader compiler (cmpbe_v2_compile_
+  // multiple_shaders, null dereference) on any vertex shader declaring them -
+  // Halo: Reach's Winter Contingency intro enables user clip planes. Without
+  // the feature the planes are dropped (unclipped geometry rather than a
+  // crash), and the "and" vertex kill falls back to the "or" one (NaN
+  // position W, culling when any vertex requests the kill).
+  const SpirvShaderTranslator::Features& translator_features =
+      translator_->features();
+  if (modification.vertex.user_clip_plane_count &&
+      !(modification.vertex.user_clip_plane_cull
+            ? translator_features.cull_distance
+            : translator_features.clip_distance)) {
+    static std::atomic_flag logged;
+    if (!logged.test_and_set(std::memory_order_relaxed)) {
+      XELOGW(
+          "Vulkan device lacks shader{}Distance - dropping guest user clip "
+          "planes (PA_CL_CLIP_CNTL ucp_ena {:02X})",
+          modification.vertex.user_clip_plane_cull ? "Cull" : "Clip",
+          user_clip_planes);
+    }
+    modification.vertex.user_clip_plane_count = 0;
+    modification.vertex.user_clip_plane_cull = 0;
+  }
+  if (modification.vertex.vertex_kill_and &&
+      !translator_features.cull_distance) {
+    modification.vertex.vertex_kill_and = 0;
+  }
 
   // For kPointListAsTriangleStrip the bit means output coordinates (only the
   // Vulkan fallback uses that host type). Otherwise it means output point size.
@@ -242,9 +272,7 @@ Shader::Translation* GuestSpirvShaderCache::TranslateSpirv(
       should_translate = translation.TryClaimTranslation();
       if (!should_translate) {
         // Another thread is translating this same modification - wait for it.
-        while (!translation.is_translated()) {
-          std::this_thread::yield();
-        }
+        translation.WaitForTranslation();
       }
     }
     if (should_translate && !translator.TranslateAnalyzedShader(translation)) {
