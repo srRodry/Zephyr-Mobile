@@ -756,6 +756,22 @@ class EmulatorHostActivity : ComponentActivity(), SurfaceHolder.Callback {
                 return@launch
             }
             recordEvent("storage", "ready")
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    val config = ConfigStore(applicationContext).openLiveSnapshot()
+                    val configured = try {
+                        config.getString("Storage", "cache_root")
+                    } finally {
+                        config.closeDiscard()
+                    }
+                    val root = xendroid.compose.core.ShaderCaches.cacheRoot(
+                        java.io.File(Utils.get_storage_root_path()), configured)
+                    val trimmed = xendroid.compose.core.ShaderCaches.trimToBudget(root)
+                    if (trimmed.files != 0) {
+                        Log.i(TAG, "Trimmed ${trimmed.files} old shader cache files (${trimmed.bytes / (1024 * 1024)} MiB)")
+                    }
+                }.onFailure { Log.w(TAG, "Shader cache trim failed", it) }
+            }
             // U09: Cancel can come during any wait above; a start cancelled this early leaves
             // no run and boots nothing (the activity is already finishing).
             if (bootCancelled) return@launch

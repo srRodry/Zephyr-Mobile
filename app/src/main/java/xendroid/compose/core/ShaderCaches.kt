@@ -13,6 +13,9 @@ import java.nio.file.Files
  */
 object ShaderCaches {
     private val titlePattern = Regex("[0-9A-F]{8}")
+    private val cacheFileTitle = Regex("^([0-9A-F]{8})\\.")
+    /** 4 GiB soft cap across all titles' shader/pipeline caches to prevent unbounded storage growth. */
+    const val DEFAULT_BUDGET_BYTES: Long = 4L * 1024L * 1024L * 1024L
 
     /** The core's cache root (xendroid_emu.cpp): <storage root>/cache, or Storage|cache_root,
      *  a relative one under the storage root. */
@@ -48,6 +51,52 @@ object ShaderCaches {
                 bytes += size
             } else {
                 failed++
+            }
+        }
+        return Cleared(removed, bytes, failed)
+    }
+
+    /**
+     * Evicts the least-recently-modified titles' shader/pipeline caches until total size under
+     * `<cacheRoot>/shaders/{shareable,local}` fits within [budgetBytes]. Never touches guest cache
+     * partitions (`cache0`/`cache1`), saves, symlinks, or [keepTitleId].
+     */
+    fun trimToBudget(cacheRoot: File, budgetBytes: Long = DEFAULT_BUDGET_BYTES, keepTitleId: String? = null): Cleared {
+        if (budgetBytes < 0L) return Cleared(0, 0, 0)
+        val keep = keepTitleId?.uppercase()?.takeIf { titlePattern.matches(it) }
+        val shaders = File(cacheRoot, "shaders")
+        val byTitle = LinkedHashMap<String, MutableList<File>>()
+        for (folder in listOf("shareable", "local")) {
+            val directory = File(shaders, folder)
+            if (Files.isSymbolicLink(shaders.toPath()) || Files.isSymbolicLink(directory.toPath())) continue
+            for (file in directory.listFiles().orEmpty()) {
+                if (Files.isSymbolicLink(file.toPath()) || !file.isFile) continue
+                if (!file.name.endsWith(".vk.bin") && !file.name.endsWith(".vk.xpso") && !file.name.endsWith(".xsh")) continue
+                val id = cacheFileTitle.find(file.name.uppercase())?.groupValues?.get(1) ?: continue
+                byTitle.getOrPut(id) { ArrayList() }.add(file)
+            }
+        }
+        var totalBytes = byTitle.values.sumOf { group -> group.sumOf(File::length) }
+        if (totalBytes <= budgetBytes) return Cleared(0, 0, 0)
+
+        val candidates = byTitle.entries
+            .filter { it.key != keep }
+            .sortedBy { entry -> entry.value.maxOfOrNull(File::lastModified) ?: 0L }
+
+        var removed = 0
+        var bytes = 0L
+        var failed = 0
+        for ((_, group) in candidates) {
+            if (totalBytes <= budgetBytes) break
+            for (file in group) {
+                val size = file.length()
+                if (file.delete()) {
+                    removed++
+                    bytes += size
+                    totalBytes -= size
+                } else {
+                    failed++
+                }
             }
         }
         return Cleared(removed, bytes, failed)

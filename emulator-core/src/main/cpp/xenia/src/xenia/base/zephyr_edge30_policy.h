@@ -32,6 +32,15 @@ constexpr uint32_t SubmissionDrawLimit(int32_t normal, int32_t reduced,
   const uint32_t after_drain = uint32_t(reduced);
   return regular ? std::min(regular, after_drain) : after_drain;
 }
+// Reduce oversized draws on memory-constrained Qualcomm proprietary drivers.
+constexpr uint32_t DriverSubmissionDrawLimit(bool qualcomm_proprietary,
+                                             uint64_t ram_mib) {
+  if (!qualcomm_proprietary || !ram_mib) return 0;
+  if (ram_mib <= 4608) return 50;
+  if (ram_mib <= 6656) return 200;
+  return 0;
+}
+
 constexpr bool DetailedGpuTiming(bool requested) {
 #if ZEPHYR_EDGE30_ULTRA
   return false; // Avoid BOTTOM_OF_PIPE waits per pass/resolve on Turnip.

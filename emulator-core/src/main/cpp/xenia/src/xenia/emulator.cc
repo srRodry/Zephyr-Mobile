@@ -1697,6 +1697,33 @@ void Emulator::RelaunchTitle(const std::string& host_path,
                                               : nullptr));
 #endif
 
+  // The fresh command processor sets up its context on its own worker thread,
+  // which can still be at it (seconds on slow devices) when LaunchPath below
+  // has the title running. The title's first ring packets then sit
+  // unconsumed, which hardware never lets happen: Minecraft: Story Mode -
+  // Season Two (584114C6) tiles a texture over its own just-submitted ring
+  // during D3D setup, the command processor later parses that texture as
+  // packets (ExecutePacketType0 overflow at the ring start), and on the
+  // Qualcomm driver the GPU never shows a frame. A boot has the command
+  // processor ready long before the title runs; wait for it here too.
+  if (graphics_system_ && graphics_system_->command_processor()) {
+    const auto wait_begin = std::chrono::steady_clock::now();
+    const bool ready = graphics_system_->command_processor()->WaitForWorkerReady(
+        std::chrono::seconds(30));
+    const auto waited_ms =
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now() - wait_begin)
+            .count();
+    if (ready) {
+      XELOGI("RelaunchTitle: command processor ready after {} ms", waited_ms);
+    } else {
+      XELOGW(
+          "RelaunchTitle: command processor not ready after {} ms; launching "
+          "anyway",
+          waited_ms);
+    }
+  }
+
   // Populate launch data on the fresh xam module.
   auto xam_new =
       kernel_state_->GetKernelModule<kernel::xam::XamModule>("xam.xex");

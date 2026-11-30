@@ -452,11 +452,14 @@ jobs:
           const stable = !xenolithBeta && context.eventName === 'push' && context.payload.head_commit.message.includes('[zephyr-stable]');
           const body = xenolithBeta ? [
             '<!-- update-summary:pt-BR',
-            '- Vulkan: checagem mais barata das constantes usadas pelos shaders.',
-            '- Compatibilidade: fallback de planos de recorte e descarte para GPUs que não oferecem esses recursos Vulkan.',
-            '- Interface: ações roláveis em retrato, margem segura no menu de jogo e desenho da vitrine reutilizado.',
+            '- Cache: limite de 4 GiB para shaders e pipelines, com remoção dos arquivos mais antigos.',
+            '- Vulkan: lotes de desenhos menores no driver proprietário Qualcomm em aparelhos com até cerca de 6,5 GiB de RAM.',
+            '- ARM64: mesclagem de bytes do JIT com menos instruções e busca NEON de índices de reinício.',
+            '- Estabilidade: sincronização do processador de comandos ao relançar e correções na exportação de cabeçalhos XEX e reinicialização do estado de vídeo.',
+            '- Áudio: o AAudio respeita a pausa ao recriar o stream e repete tentativas de recuperação.',
+            '- Interface: o guia mostra o perfil ativo mesmo sem uma biblioteca de jogos carregada.',
             '-->',
-            'Beta Research baseada na versão 1.0.1. O desempenho e o comportamento visual aguardam teste no aparelho.',
+            'Beta Research baseada na build 99. O desempenho e o comportamento visual aguardam teste no aparelho.',
             'Pacote: xendroid.compose.zephyr.research',
             'VersionCode: ' + versionCode,
             'Código-fonte: https://github.com/' + context.repo.owner + '/' + context.repo.repo + '/tree/' + context.sha,
@@ -546,7 +549,7 @@ jobs:
             if (error.status !== 404) throw error;
             release = (await github.rest.repos.createRelease({
               ...context.repo, tag_name: tag, target_commitish: context.sha,
-              name: stable ? 'Zephyr-Mobile 1.0.1' : 'Zephyr-Mobile ' + (xenolithBeta ? 'Beta Research — Vulkan e interface' : designPreview ? 'Preview — Army TDC, Black Ops II e interface' : edge30Swarm ? 'Research — Army TDC Vulkan' : armyTdc ? 'beta 18 — Army TDC native diagnostics' : nativeRecomp ? 'beta 17 — PPC native semantics' : edge30Audit ? 'beta 16 — Edge30 diagnostics' : 'beta 15') + ' — build ' + context.runNumber,
+              name: stable ? 'Zephyr-Mobile 1.0.1' : 'Zephyr-Mobile ' + (xenolithBeta ? 'Beta Research — cache, ARM64 e Vulkan' : designPreview ? 'Preview — Army TDC, Black Ops II e interface' : edge30Swarm ? 'Research — Army TDC Vulkan' : armyTdc ? 'beta 18 — Army TDC native diagnostics' : nativeRecomp ? 'beta 17 — PPC native semantics' : edge30Audit ? 'beta 16 — Edge30 diagnostics' : 'beta 15') + ' — build ' + context.runNumber,
               body, draft: true, prerelease: !stable
             })).data;
           }

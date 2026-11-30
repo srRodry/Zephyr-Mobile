@@ -54,4 +54,25 @@ class ShaderCachesTest {
     fun aTitleIdThatCouldEscapeIsRefused() {
         ShaderCaches.files(folder.root, "../../x")
     }
+
+    @Test fun trimToBudgetEvictsOldestTitlesAndKeepsActiveAndPartitions() {
+        val cache = folder.newFolder("cache_trim")
+        val old1 = file(cache, "shaders/local/11111111.vk.bin", 400).apply { setLastModified(1_000L) }
+        val old2 = file(cache, "shaders/shareable/11111111.xsh", 100).apply { setLastModified(1_000L) }
+        val active = file(cache, "shaders/local/22222222.vk.bin", 400).apply { setLastModified(500L) }
+        val recent = file(cache, "shaders/local/33333333.vk.bin", 300).apply { setLastModified(3_000L) }
+        val guestPartition = file(cache, "cache0/11111111/data.bin", 500)
+
+        // Total shader cache = 1200 bytes; budget = 800 bytes -> must evict 11111111 (500 bytes), keeping 22222222 (active) and 33333333 (recent).
+        val trimmed = ShaderCaches.trimToBudget(cache, budgetBytes = 800L, keepTitleId = "22222222")
+        assertEquals(ShaderCaches.Cleared(files = 2, bytes = 500, failed = 0), trimmed)
+        assertFalse(old1.exists())
+        assertFalse(old2.exists())
+        assertTrue(active.exists())
+        assertTrue(recent.exists())
+        assertTrue(guestPartition.exists())
+
+        // Already under budget -> no-op.
+        assertEquals(ShaderCaches.Cleared(0, 0, 0), ShaderCaches.trimToBudget(cache, budgetBytes = 800L, keepTitleId = "22222222"))
+    }
 }

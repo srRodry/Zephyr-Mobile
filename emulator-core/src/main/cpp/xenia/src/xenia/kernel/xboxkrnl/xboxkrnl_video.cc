@@ -597,6 +597,12 @@ void RegisterVideoExports(xe::cpu::ExportResolver* export_resolver,
                           KernelState* kernel_state) {
   auto memory = kernel_state->memory();
 
+  // A fresh kernel (boot or in-process relaunch) starts without a registered
+  // identifier address: the previous title's would make VdSwap write into
+  // memory the new title owns until it registers its own, if it ever does.
+  vd_system_command_buffer_identifier_ = 0;
+  vd_system_command_buffer_id_address_ = 0;
+
   // VdGlobalDevice (4b)
   // Pointer to a global D3D device. Games only seem to set this, so we don't
   // have to do anything. We may want to read it back later, though.

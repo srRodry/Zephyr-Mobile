@@ -23,6 +23,7 @@
 
 #if defined(__ANDROID__)
 #include <sys/system_properties.h>
+#include <unistd.h>
 #endif
 
 #include "xenia/base/assert.h"
@@ -1021,6 +1022,20 @@ bool VulkanCommandProcessor::SetupContext() {
   const VkDevice device = vulkan_device->device();
   const ui::vulkan::VulkanDevice::Properties& device_properties =
       vulkan_device->properties();
+
+#if defined(__ANDROID__)
+  const bool qualcomm_driver =
+      device_properties.driverID == VK_DRIVER_ID_QUALCOMM_PROPRIETARY;
+  if (qualcomm_driver) {
+    const long pages = sysconf(_SC_PHYS_PAGES);
+    const long page_size = sysconf(_SC_PAGESIZE);
+    const uint64_t ram_mib = pages > 0 && page_size > 0
+                                 ? (uint64_t(pages) * uint64_t(page_size)) >> 20
+                                 : 0;
+    driver_submission_draw_limit_ =
+        xe::edge30::DriverSubmissionDrawLimit(qualcomm_driver, ram_mib);
+  }
+#endif
 
   // The unconditional inclusion of the vertex shader stage also covers the case
   // of manual index / factor buffer fetch (the system constants and the shared
@@ -7635,7 +7650,12 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
       cvars::vulkan_drained_submission_draws,
       cvars::vulkan_drained_submission_window, GetCurrentSubmission(),
       drained_submission_);
-  MaybeSubmitAfterDraw(submission_draws);
+  const uint32_t driver_limit = driver_submission_draw_limit_;
+  MaybeSubmitAfterDraw(driver_limit
+                           ? (submission_draws
+                                  ? std::min(submission_draws, driver_limit)
+                                  : driver_limit)
+                           : submission_draws);
 
   return true;
 }

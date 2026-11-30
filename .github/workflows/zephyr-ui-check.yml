@@ -226,6 +226,7 @@ jobs:
             --tests 'xendroid.compose.ui.design.TextInputKeyboardTest' \
             --tests 'xendroid.compose.core.AsyncPauseControllerTest' \
             --tests 'xendroid.compose.core.LaunchExecutablesTest' \
+            --tests 'xendroid.compose.core.ShaderCachesTest' \
             --tests 'xendroid.compose.core.LaunchOptionsTest' \
             --tests 'xendroid.compose.ui.settings.SettingsHubRoutingTest' \
             --tests 'xendroid.compose.settings.SettingsSchemaTest' \

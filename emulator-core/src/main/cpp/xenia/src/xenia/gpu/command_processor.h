@@ -237,6 +237,12 @@ class CommandProcessor {
   virtual bool Initialize();
   virtual void Shutdown();
 
+  // Waits until the worker thread has finished SetupContext and reached its
+  // command loop, at most for the timeout. Returns whether it did. Guest
+  // command buffers written before that sit unconsumed in the ring, unlike on
+  // hardware, where the command processor drains them right away.
+  bool WaitForWorkerReady(std::chrono::milliseconds timeout);
+
   virtual std::string GetTitleStateSuffix() const { return {}; }
 
   void CallInThread(std::function<void()> fn);
@@ -813,6 +819,8 @@ class CommandProcessor {
 
   std::atomic<bool> worker_running_;
   kernel::object_ref<kernel::XHostThread> worker_thread_;
+  // Set by the worker once SetupContext has returned.
+  std::unique_ptr<xe::threading::Event> worker_ready_event_;
 
   // Cross-thread call queue: producers push under the mutex; the worker's hot
   // loop polls only the atomic flag.

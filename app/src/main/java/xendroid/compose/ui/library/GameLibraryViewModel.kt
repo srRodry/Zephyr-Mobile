@@ -370,6 +370,9 @@ class GameLibraryViewModel(
     }
 
     private fun refreshActiveProfile() {
+        // The library can finish loading before anything loaded the core: with no core the
+        // profile list was empty and the guide said "no profile" next to a working one.
+        EmulatorRuntime.ensureLoaded()
         val xuid = configuredXuid()
         _activeProfile.value = localProfiles().firstOrNull { it.xuid.equals(xuid, ignoreCase = true) }?.gamertag
     }
@@ -502,8 +505,9 @@ class GameLibraryViewModel(
         }
         // History before the list, so "Recently played" and the missing games match it.
         if (next is LibraryUiState.Loaded) refreshHistory(next) else _missing.value = emptyList()
-        // U11: who plays, for the game sheet.
-        if (next is LibraryUiState.Loaded) withContext(Dispatchers.IO) {
+        // U11: who plays, for the game sheet and the guide's header. It does not depend on
+        // the list: with no folder (games launched another way) the header still names them.
+        withContext(Dispatchers.IO) {
             runCatching { refreshActiveProfile() }.onFailure { Log.w("GameLibrary", "Reading the active profile failed", it) }
         }
         // L10: patch copies the user toggled follow this app version's catalog before a launch.

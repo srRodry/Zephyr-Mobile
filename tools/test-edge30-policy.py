@@ -120,6 +120,13 @@ int main() {
   assert(xe::edge30::PipelineWorkers(-1, 8) == (ZEPHYR_EDGE30_ULTRA ? 2 : 6));
   assert(xe::edge30::PipelineWorkers(4, 8) == (ZEPHYR_EDGE30_ULTRA ? 2 : 4));
   using xe::edge30::SubmissionDrawLimit;
+  using xe::edge30::DriverSubmissionDrawLimit;
+  static_assert(DriverSubmissionDrawLimit(false, 4096) == 0);
+  static_assert(DriverSubmissionDrawLimit(true, 0) == 0);
+  static_assert(DriverSubmissionDrawLimit(true, 4608) == 50);
+  static_assert(DriverSubmissionDrawLimit(true, 4609) == 200);
+  static_assert(DriverSubmissionDrawLimit(true, 6656) == 200);
+  static_assert(DriverSubmissionDrawLimit(true, 6657) == 0);
   static_assert(SubmissionDrawLimit(1300, 100, 1, 80, 80) == 100);
   static_assert(SubmissionDrawLimit(1300, 100, 1, 81, 80) == 1300);
   static_assert(SubmissionDrawLimit(1300, 100, 16, 95, 80) == 100);

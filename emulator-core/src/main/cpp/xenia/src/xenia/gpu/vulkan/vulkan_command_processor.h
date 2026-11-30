@@ -995,6 +995,7 @@ class VulkanCommandProcessor final : public CommandProcessor {
   VkQueryPool frame_timestamp_pool_ = VK_NULL_HANDLE;
   // Draws recorded into the currently open submission, for
   // vulkan_mid_frame_submission_draws.
+  uint32_t driver_submission_draw_limit_ = 0;
   uint32_t draws_since_submission_ = 0;
   // The first submission after the GPU was last awaited until it had nothing
   // left to do (vulkan_drained_submission_draws).
