@@ -119,6 +119,19 @@ int main() {
   }
   assert(xe::edge30::PipelineWorkers(-1, 8) == (ZEPHYR_EDGE30_ULTRA ? 2 : 6));
   assert(xe::edge30::PipelineWorkers(4, 8) == (ZEPHYR_EDGE30_ULTRA ? 2 : 4));
+  using xe::edge30::SubmissionGpuBudgetReached;
+  using xe::edge30::SubmissionWorkUnits;
+  using xe::edge30::UpdateSubmissionCost;
+  static_assert(SubmissionWorkUnits(16, 1, 2, 262144, 4194304) == 26.0);
+  static_assert(UpdateSubmissionCost(100.0, 15.0, 8000) == 100.0);
+  static_assert(UpdateSubmissionCost(100.0, 16.0, 0) == 100.0);
+  static_assert(UpdateSubmissionCost(100.0, 16.0, 3200) == 200.0);
+  static_assert(UpdateSubmissionCost(200.0, 16.0, 640) == 180.0);
+  static_assert(!SubmissionGpuBudgetReached(0, 1000000.0, 50.0, 32));
+  static_assert(!SubmissionGpuBudgetReached(10, 1000000.0, 50.0, 15));
+  static_assert(!SubmissionGpuBudgetReached(10, 0.0, 50.0, 32));
+  static_assert(!SubmissionGpuBudgetReached(10, 100000.0, 50.0, 32));
+  static_assert(SubmissionGpuBudgetReached(10, 200000.0, 50.0, 32));
   using xe::edge30::SubmissionDrawLimit;
   using xe::edge30::DriverSubmissionDrawLimit;
   static_assert(DriverSubmissionDrawLimit(false, 4096) == 0);

@@ -291,6 +291,18 @@ inline XReg ComputeMemoryAddress(A64Emitter& e, const I64Op& guest) {
   }
 }
 
+// Use the load/store's zero extension directly for 4 KiB hosts. Keep the
+// existing address calculation for constants and the large-page adjustment.
+inline Xbyak_aarch64::AdrExt GuestMemoryOperand(A64Emitter& e,
+                                                const I64Op& guest) {
+  using namespace Xbyak_aarch64;
+  if (!guest.is_constant && xe::memory::allocation_granularity() <= 0x1000) {
+    return ptr(e.GetMembaseReg(), WReg(guest.reg().getIdx()), UXTW);
+  }
+  const XReg address = ComputeMemoryAddress(e, guest);
+  return ptr(e.GetMembaseReg(), WReg(address.getIdx()), UXTW);
+}
+
 // Emit w0 = zext32(uint32(base) + offset) for a constant guest offset.
 // Guest address arithmetic wraps at 32 bits before the host membase is
 // applied; the W-register add/sub forms both provide that wrap and clear bits

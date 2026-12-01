@@ -219,6 +219,13 @@ DEFINE_bool(
     "GPU");
 
 DEFINE_int32(
+    vulkan_submission_gpu_budget_ms, 0,
+    "Experimental early submission budget in milliseconds estimated from "
+    "completed GPU timestamps. Requires log_gpu_frame_time_breakdown; "
+    "0 disables the budget.",
+    "Vulkan");
+
+DEFINE_int32(
     vulkan_mid_frame_submission_draws, 1300,
     "If greater than 0, end and submit the current command buffer after this "
     "many draws instead of only at the swap, so the GPU overlaps the frame's "
@@ -7663,16 +7670,28 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
 void VulkanCommandProcessor::MaybeSubmitAfterDraw(uint32_t submission_draws) {
   const bool draw_limit_reached =
       submission_draws && draws_since_submission_ >= submission_draws;
+  const bool gpu_budget_reached =
+      cvars::vulkan_submission_gpu_budget_ms > 0 &&
+      cvars::log_gpu_frame_time_breakdown && frame_timestamp_mapping_ &&
+      xe::edge30::SubmissionGpuBudgetReached(
+          cvars::vulkan_submission_gpu_budget_ms, submission_gpu_ns_per_unit_,
+          xe::edge30::SubmissionWorkUnits(
+              draws_since_submission_, submission_work_.resolves,
+              submission_work_.texture_loads, submission_work_.texture_load_texels,
+              submission_work_.upload_bytes),
+          draws_since_submission_);
   // Bound the cost of replaying state and restarting render passes. Submit
   // through the normal path so the host barrier and guest waits stay intact.
   constexpr uint32_t kMinDrawsBeforeEarlySubmit = 32;
   constexpr uint32_t kMaxEarlySubmissionsPerFrame = 4;
   const bool early_memexport_submission =
-      !draw_limit_reached && cvars::vulkan_memexport_early_submit &&
+      !draw_limit_reached && !gpu_budget_reached &&
+      cvars::vulkan_memexport_early_submit &&
       memexport_readbacks_in_submission_ &&
       draws_since_submission_ >= kMinDrawsBeforeEarlySubmit &&
       memexport_early_submissions_in_frame_ < kMaxEarlySubmissionsPerFrame;
-  if ((draw_limit_reached || early_memexport_submission) && submission_open_ &&
+  if ((draw_limit_reached || gpu_budget_reached || early_memexport_submission) &&
+      submission_open_ &&
       !scratch_buffer_used_ && CanEndSubmissionImmediately()) {
     if (EndSubmission(false) && early_memexport_submission) {
       ++memexport_early_submissions_in_frame_;
@@ -9159,6 +9178,15 @@ void VulkanCommandProcessor::CheckSubmissionCompletionAndDeviceLoss(
             double(GetVulkanDevice()->properties().timestampPeriod);
         if (ts_bottom > ts_top) {
           const uint64_t exec_ns = uint64_t((ts_bottom - ts_top) * period_ns);
+          if (cvars::vulkan_submission_gpu_budget_ms > 0) {
+            const SubmissionWork& work = record.work;
+            submission_gpu_ns_per_unit_ = xe::edge30::UpdateSubmissionCost(
+                submission_gpu_ns_per_unit_,
+                xe::edge30::SubmissionWorkUnits(
+                    work.draws, work.resolves, work.texture_loads,
+                    work.texture_load_texels, work.upload_bytes),
+                exec_ns);
+          }
           vk_frame_sync_stats_.gpu_exec_ns += exec_ns;
           vk_frame_sync_stats_.gpu_exec_max_ns =
               std::max(vk_frame_sync_stats_.gpu_exec_max_ns, exec_ns);

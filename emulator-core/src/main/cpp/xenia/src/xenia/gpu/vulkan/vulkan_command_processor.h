@@ -973,6 +973,7 @@ class VulkanCommandProcessor final : public CommandProcessor {
     uint64_t upload_bytes = 0;
   };
   SubmissionWork submission_work_;
+  double submission_gpu_ns_per_unit_ = 0.0;
   struct SubmitTimeRecord {
     uint64_t submission;
     uint64_t submit_ns;

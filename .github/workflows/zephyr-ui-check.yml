@@ -6,6 +6,7 @@ on:
       - feature/zephyr-mobile-branding
       - perf/edge30-beta1
       - research/optimization-round3
+      - research/xenolith-refinements
       - research/army-tdc-native-hotpath-20261118
   pull_request:
     paths:
@@ -163,6 +164,8 @@ jobs:
         run: python3 tools/test-aaudio-hotpath.py
       - name: Test native POSIX clock units and query overhead
         run: python3 tools/test-native-clock.py
+      - name: Test ARM64 guest memory operand encoding
+        run: python3 tools/test-a64-guest-memory-operand.py
       - name: Test ARM64 vector select semantics and instruction encoding
         run: python3 tools/test-a64-vector-select.py
       - name: Test circular permutation codegen and cache lifecycle

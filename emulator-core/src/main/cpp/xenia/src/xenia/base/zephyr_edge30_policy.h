@@ -41,6 +41,30 @@ constexpr uint32_t DriverSubmissionDrawLimit(bool qualcomm_proprietary,
   return 0;
 }
 
+// Estimate an open submission from the same work mix used to fit completed
+// samples. Small submissions are dominated by fixed overhead.
+constexpr double SubmissionWorkUnits(uint32_t draws, uint32_t resolves,
+                                     uint32_t texture_loads, uint64_t texels,
+                                     uint64_t upload_bytes) {
+  return double(draws) + 4.0 * resolves + 2.0 * texture_loads +
+         double(texels) / 262144.0 + double(upload_bytes) / 4194304.0;
+}
+
+constexpr double UpdateSubmissionCost(double previous_ns_per_unit,
+                                      double units, uint64_t elapsed_ns) {
+  if (units < 16.0 || !elapsed_ns) return previous_ns_per_unit;
+  const double sample = double(elapsed_ns) / units;
+  if (sample >= previous_ns_per_unit) return sample;
+  return previous_ns_per_unit + (sample - previous_ns_per_unit) / 8.0;
+}
+
+constexpr bool SubmissionGpuBudgetReached(int32_t budget_ms,
+                                           double ns_per_unit, double units,
+                                           uint32_t draws) {
+  return budget_ms > 0 && ns_per_unit > 0.0 && draws >= 16 &&
+         ns_per_unit * units >= double(budget_ms) * 1000000.0;
+}
+
 constexpr bool DetailedGpuTiming(bool requested) {
 #if ZEPHYR_EDGE30_ULTRA
   return false; // Avoid BOTTOM_OF_PIPE waits per pass/resolve on Turnip.
