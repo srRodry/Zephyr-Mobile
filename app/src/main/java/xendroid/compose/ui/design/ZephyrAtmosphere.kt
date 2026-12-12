@@ -1,10 +1,9 @@
 package xendroid.compose.ui.design
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -26,55 +25,37 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import kotlin.math.cos
-import kotlin.math.sin
 import xendroid.compose.R
 
 /** Cache the light gradients and read the motion only during drawing. */
 @Composable
 fun Modifier.zephyrBackdrop(animated: Boolean = true): Modifier {
     val c = Xd.colors
-    val phase = if (animated) {
-        val lifecycle = LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
-        if (lifecycle.value.isAtLeast(Lifecycle.State.RESUMED)) {
-            rememberInfiniteTransition(label = "Zephyr atmosphere").animateFloat(
-                initialValue = 0f,
-                targetValue = 6.2831855f,
-                animationSpec = infiniteRepeatable(tween(9000, easing = LinearEasing), RepeatMode.Restart),
-                label = "Aurora drift",
-            )
-        } else null
-    } else null
+    val phase = remember { Animatable(if (animated) 0f else 1f) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    LaunchedEffect(animated, lifecycle.value) {
+        if (!animated) phase.snapTo(1f)
+        else if (lifecycle.value.isAtLeast(Lifecycle.State.RESUMED)) {
+            phase.animateTo(1f, tween(650))
+        }
+    }
     return drawWithCache {
         val base = Brush.verticalGradient(listOf(c.bg, c.dyn, c.bg))
-        val cyan = Brush.radialGradient(
-            listOf(c.acc.copy(alpha = .34f), c.acc.copy(alpha = .12f), Color.Transparent),
-            center = Offset(size.width * .75f, size.height * .28f),
-            radius = size.maxDimension.coerceAtLeast(1f) * .44f,
-        )
-        val violet = Brush.radialGradient(
-            listOf(Color(0xFF7656E9).copy(alpha = .30f), Color.Transparent),
-            center = Offset(size.width * .12f, size.height * .47f),
-            radius = size.maxDimension.coerceAtLeast(1f) * .46f,
-        )
-        val textShade = Brush.verticalGradient(
-            listOf(c.bg.copy(alpha = .20f), Color.Transparent, c.bg.copy(alpha = .48f)),
-        )
+        val center = Offset(size.width * .78f, size.height * .31f)
+        val radius = size.maxDimension.coerceAtLeast(1f) * .48f
+        val glow = Brush.radialGradient(
+            listOf(c.acc.copy(alpha = .19f), Color.Transparent), center, radius)
+        val stroke = Stroke(.8.dp.toPx())
         onDrawBehind {
-            val angle = phase?.value ?: 0f
-            val x = cos(angle)
-            val y = sin(angle)
             drawRect(base)
-            translate(left = x * size.width * .21f, top = y * size.height * .19f) {
-                drawRect(cyan, topLeft = Offset(-size.width, -size.height), size = size * 3f)
+            val progress = phase.value
+            drawRect(glow, alpha = progress)
+            for (ring in 1..3) {
+                drawCircle(c.acc.copy(alpha = .075f * progress),
+                    radius * (.24f * ring + .05f * progress), center, style = stroke)
             }
-            translate(left = -y * size.width * .22f, top = x * size.height * .18f) {
-                drawRect(violet, topLeft = Offset(-size.width, -size.height), size = size * 3f)
-            }
-            drawRect(textShade)
         }
     }
 }

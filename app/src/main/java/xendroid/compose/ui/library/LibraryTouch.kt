@@ -131,10 +131,11 @@ fun LibraryTouch(
     onLaunchOptions: ((Game) -> Unit)? = null,
     lastFps: (Game) -> String? = { null },
     onInspect: (Game) -> Unit = {},
+    filteredGames: List<Game>? = null,
 ) {
     var optionsExpanded by rememberSaveable { mutableStateOf(false) }
     val frameColors = Xd.colors
-    val shown = remember(data, filter, query) { data.shown(filter, query) }
+    val shown = filteredGames ?: remember(data, filter, query) { data.shown(filter, query) }
     val featured = shown.firstOrNull { it.stableId == selected?.stableId } ?: shown.firstOrNull()
     val focus = LocalFocusManager.current
     val openSelected: (Game) -> Unit = { game -> onSelect(game); onOpen(game) }
@@ -149,7 +150,9 @@ fun LibraryTouch(
     val controllerFocus = remember { FocusRequester() }
     var stageFocused by remember { mutableStateOf(false) }
     var guideOpen by remember { mutableStateOf(false) }
-    val stageActive = !optionsExpanded && query.isBlank() && filter == LibraryFilter.All && featured != null
+    val consoleFilter = filter == LibraryFilter.All || filter == LibraryFilter.Recent ||
+        filter == LibraryFilter.Favorites
+    val stageActive = !optionsExpanded && query.isBlank() && consoleFilter && featured != null
     val browsedGame = featured.takeUnless { stageActive }
     LaunchedEffect(browsedGame?.identityKey) { browsedGame?.let(onInspect) }
     LaunchedEffect(controller, stageActive, guideOpen) {
@@ -191,8 +194,9 @@ fun LibraryTouch(
     BoxWithConstraints(Modifier.fillMaxSize().then(controllerKeys)) {
         val viewportWidth = maxWidth
         val portrait = maxHeight > viewportWidth || viewportWidth < 600.dp
-        if (!optionsExpanded && query.isBlank() && filter == LibraryFilter.All && featured != null) {
+        if (stageActive && featured != null) {
             LibraryConsole(portrait, area, shown, featured, data, artOf, onSelect, preparing,
+                filter = filter, onFilter = onFilter,
                 onPlay = { onSelect(featured); onPlay(featured) },
                 onOpen = { openSelected(featured) },
                 onOpenSettings = onOpenSettings?.let { open -> { open(featured) } },

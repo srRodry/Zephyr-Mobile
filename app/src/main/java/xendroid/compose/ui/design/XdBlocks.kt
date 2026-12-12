@@ -47,11 +47,11 @@ import androidx.compose.ui.unit.sp
 
 /** Shared structural panel shape for Zephyr 2.0: one restrained top-right cut. */
 val ZephyrPanelShape: Shape = RoundedCornerShape(
-    topStart = 20.dp, topEnd = 8.dp, bottomEnd = 20.dp, bottomStart = 8.dp,
+    topStart = 18.dp, topEnd = 5.dp, bottomEnd = 18.dp, bottomStart = 18.dp,
 )
 
 /** Shared interactive geometry: compact and restrained, distinct from structural panels and pills. */
-val ZephyrActionShape: Shape = RoundedCornerShape(topStart = 14.dp, topEnd = 5.dp, bottomEnd = 14.dp, bottomStart = 5.dp)
+val ZephyrActionShape: Shape = RoundedCornerShape(topStart = 12.dp, topEnd = 4.dp, bottomEnd = 12.dp, bottomStart = 12.dp)
 
 /** Grouped tabs and segmented controls use one shared container radius. */
 val ZephyrSegmentShape: Shape = RoundedCornerShape(12.dp)

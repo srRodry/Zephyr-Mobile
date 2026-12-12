@@ -41,9 +41,10 @@ class SharedLibraryInputTest {
     private fun open() {
         compose.app(InputMode.CONTROLLER) {
             var selected by remember { mutableStateOf<Game?>(null) }
+            var filter by remember { mutableStateOf<LibraryFilter>(LibraryFilter.All) }
             LibraryTouch(
-                data = LibraryData(libraryGames, emptySet(), emptyMap(), emptyMap(), emptyList(), LibrarySort.NAME_ASC),
-                filter = LibraryFilter.All, onFilter = {}, query = "", onQuery = {},
+                data = LibraryData(libraryGames, setOf(games[1].launchUri), emptyMap(), emptyMap(), emptyList(), LibrarySort.NAME_ASC),
+                filter = filter, onFilter = { filter = it }, query = "", onQuery = {},
                 density = CoverDensity.MEDIUM, onDensity = {}, onSort = {},
                 selected = selected, onSelect = { selected = it }, artOf = { CoverArt("", false) },
                 onOpen = {}, onFavorite = { favorites += it }, onPlay = { played += it },
@@ -56,6 +57,20 @@ class SharedLibraryInputTest {
     private fun press(key: Key) {
         compose.onRoot().performKeyInput { keyDown(key); keyUp(key) }
         compose.waitForIdle()
+    }
+
+    @Test fun favoriteTabKeepsConsoleAndLaunchesOnlyTheFilteredGame() {
+        open()
+        compose.onNodeWithTag("console-favorites").performScrollTo().performClick()
+        compose.onNodeWithTag("library-console").assertExists()
+        assertEquals(emptyList<Game>(), played)
+        compose.onNodeWithTag("library-featured-play").performScrollTo().performClick()
+        assertEquals(listOf(games[1]), played)
+        compose.onNodeWithTag("console-all").performScrollTo().performClick()
+        compose.onNodeWithTag("library-next").performClick()
+        compose.waitForIdle()
+        press(Key.Enter)
+        assertEquals(listOf(games[1], games[0]), played)
     }
 
     @Test fun gamepadSelectionAndConfirmUseTheSharedStage() {

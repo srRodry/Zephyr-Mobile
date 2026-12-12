@@ -50,8 +50,8 @@ data class XdColors(
     val controller: Boolean,
 ) {
     /** Primary actions use dark text on cyan; status colors remain independent. */
-    val action: Color get() = Color(0xFF32D6EB)
-    val onAction: Color get() = Color(0xFF051924)
+    val action: Color get() = lerp(acc, onAcc, .10f)
+    val onAction: Color get() = onAcc
     /** Neutral silver from the Zephyr-Mobile mark: trim and secondary glyphs, never status colors. */
     val chrome: Color get() = Color(0xFFE1E7E7)
     val chromeShade: Color get() = Color(0xFF899B9C)
@@ -77,18 +77,18 @@ data class XdColors(
         // Zephyr-Mobile: navy surfaces, cyan actions and neutral foregrounds.
         // Keep semantic compatibility colors independent of branding.
         val Touch = XdColors(
-            bg = Color(0xFF060D1D), s1 = Color(0xFF0B172A), s2 = Color(0xFF10223A), s3 = Color(0xFF17304D),
-            s4 = Color(0xFF214361), sheet = Color(0xFF0D1A30),
+            bg = Color(0xFF070F19), s1 = Color(0xFF101D2C), s2 = Color(0xFF162637), s3 = Color(0xFF1B3147),
+            s4 = Color(0xFF223B51), sheet = Color(0xFF0D1A30),
             line = Color(0xFF263A56), line2 = Color(0xFF577494),
             fg = Color(0xFFF1F7FF), fg2 = Color(0xFFCBD9EA), fg3 = Color(0xFFACBED3),
-            acc = Color(0xFF52E4F3), onAcc = Color(0xFF051924), dyn = Color(0xFF0B1B38), controller = false,
+            acc = Color(0xFF71D9FF), onAcc = Color(0xFF051924), dyn = Color(0xFF102B43), controller = false,
         )
         // Input method never changes the visual identity: both modes share the same tokens.
         val Green = Touch.copy(
-            bg = Color(0xFF07140F), s1 = Color(0xFF102219), s2 = Color(0xFF183126),
-            s3 = Color(0xFF214435), s4 = Color(0xFF2D5745), sheet = Color(0xFF12261B),
+            bg = Color(0xFF09130D), s1 = Color(0xFF132219), s2 = Color(0xFF1B3021),
+            s3 = Color(0xFF213B29), s4 = Color(0xFF294831), sheet = Color(0xFF12261B),
             line = Color(0xFF2A493B), line2 = Color(0xFF577F6B),
-            acc = Color(0xFF78E5AC), onAcc = Color(0xFF072319), dyn = Color(0xFF103825),
+            acc = Color(0xFF92E59A), onAcc = Color(0xFF072319), dyn = Color(0xFF173921),
         )
         val Controller = Touch.copy(controller = true)
 

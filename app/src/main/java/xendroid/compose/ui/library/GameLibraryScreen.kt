@@ -316,7 +316,7 @@ fun GameLibraryScreen(
         run {
             val defaultFilter = if (collectionsArea) collections.firstOrNull()?.let { LibraryFilter.Collection(it.name) } ?: LibraryFilter.All else LibraryFilter.All
             val filter = filterKey?.let(LibraryFilter::parse) ?: defaultFilter
-            val shown = data.shown(filter, query)
+            val shown = remember(data, filter, query) { data.shown(filter, query) }
             val selected = shown.firstOrNull { it.stableId == selectedId } ?: shown.firstOrNull()
             PullToRefreshBox(isRefreshing = isRefreshing, onRefresh = { viewModel.refresh() }, modifier = Modifier.fillMaxSize()) {
                 LibraryTouch(
@@ -326,7 +326,7 @@ fun GameLibraryScreen(
                     onPlay = { actions.play(it) }, preparing = actions.preparing,
                     onOpenSettings = { onOpenGame(it, xendroid.compose.ui.game.GameSections.SETTINGS) },
                     onLaunchOptions = { onOpenGame(it, xendroid.compose.ui.game.GameSections.LAUNCH) },
-                    lastFps = lastFps, onInspect = { viewModel.loadDetails(it) },
+                    filteredGames = shown, lastFps = lastFps, onInspect = { viewModel.loadDetails(it) },
                     onMenu = { menuOpen = true }, gridState = gridState,
                     notices = { LibraryNotices(loaded, missing, viewModel, openFolders) { missingOpen = true } },
                     detail = { game ->

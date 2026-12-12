@@ -381,15 +381,17 @@ private fun SecNavItem(s: XdSection, selected: Boolean, onSelect: (String) -> Un
     LaunchedEffect(selected) { if (selected) { withFrameNanos { }; inView.bringIntoView() } }
     Row(
         Modifier.bringIntoViewRequester(inView).then(if (compact) Modifier else Modifier.fillMaxWidth()).focusRing(shape)
-            .heightIn(min = if (compact) 48.dp else 44.dp).clip(shape)
-            .background(if (selected) c.s3 else Color.Transparent)
+            .heightIn(min = 48.dp).clip(shape)
+            .background(if (selected) c.acc.copy(alpha = .14f) else Color.Transparent)
             .clickable(role = Role.Tab) { s.goTo?.invoke() ?: onSelect(s.id) }
             .semantics { this.selected = selected }
             .padding(horizontal = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(9.dp),
     ) {
-        Icon(s.icon, null, Modifier.size(17.dp), tint = if (selected) c.acc else c.fg3)
+        Box(Modifier.width(3.dp).height(20.dp).clip(CircleShape)
+            .background(if (selected) c.acc else Color.Transparent))
+        Icon(s.icon, null, Modifier.size(18.dp), tint = if (selected) c.acc else c.fg3)
         Text(s.title, style = XdText.labelSm, color = if (selected) c.fg else c.fg2, maxLines = 1, overflow = TextOverflow.Ellipsis,
             modifier = if (compact) Modifier else Modifier.weight(1f))
         when {

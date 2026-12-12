@@ -44,7 +44,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -73,6 +72,7 @@ internal fun LibraryConsole(
     artOf: (Game) -> CoverArt, onSelect: (Game) -> Unit, preparing: Boolean,
     onPlay: () -> Unit, onOpen: () -> Unit, onOpenSettings: (() -> Unit)?,
     onLaunchOptions: (() -> Unit)?, lastFps: String?, onFavorite: () -> Unit,
+    filter: LibraryFilter, onFilter: (LibraryFilter) -> Unit,
     onInspect: (Game) -> Unit,
     onBrowse: () -> Unit, onMenu: () -> Unit, notices: @Composable () -> Unit,
 ) {
@@ -97,9 +97,19 @@ internal fun LibraryConsole(
                     ZephyrOrbitMark(38.dp)
                     Spacer(Modifier.width(10.dp))
                 }
-                Text(stringResource(if (portrait) R.string.lib_title else R.string.app_name),
-                    Modifier.weight(1f), style = XdText.h1.copy(fontSize = if (portrait) 23.sp else 25.sp,
-                        fontStyle = FontStyle.Italic), color = c.fg, maxLines = 1)
+                val recent = remember(data) { data.count(LibraryFilter.Recent) }
+                val favorites = remember(data) { data.count(LibraryFilter.Favorites) }
+                XdChipRow(Modifier.weight(1f)) {
+                    XdChip(stringResource(R.string.xd_lib_all), filter == LibraryFilter.All,
+                        { onFilter(LibraryFilter.All) }, Modifier.heightIn(min = 48.dp)
+                            .testTag("console-all"), count = data.games.size)
+                    XdChip(stringResource(R.string.zephyr_library_recent), filter == LibraryFilter.Recent,
+                        { onFilter(LibraryFilter.Recent) }, Modifier.heightIn(min = 48.dp)
+                            .testTag("console-recent"), count = recent, icon = XdIcons.clock)
+                    XdChip(stringResource(R.string.lib_favorites), filter == LibraryFilter.Favorites,
+                        { onFilter(LibraryFilter.Favorites) }, Modifier.heightIn(min = 48.dp)
+                            .testTag("console-favorites"), count = favorites, icon = XdIcons.star)
+                }
                 XdIconButton(XdIcons.search, stringResource(R.string.lib_search), onBrowse,
                     modifier = Modifier.testTag("library-toggle-tools"))
                 XdIconButton(XdIcons.more, stringResource(R.string.lib_more), onMenu)
@@ -110,9 +120,9 @@ internal fun LibraryConsole(
                 val enlarged = LocalDensity.current.fontScale > 1.15f
                 if (portrait) {
                     // At large font sizes content may scroll; the play action never loses its target.
-                    val stageHeight = (maxHeight * .53f).coerceIn(190.dp, 370.dp)
+                    val stageHeight = (maxHeight * .45f).coerceIn(172.dp, 345.dp)
                     LazyVerticalGrid(
-                        columns = GridCells.Adaptive(76.dp),
+                        columns = GridCells.Adaptive(88.dp),
                         modifier = Modifier.fillMaxSize().testTag("library-quick-selector"),
                         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 16.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -154,7 +164,7 @@ internal fun LibraryConsole(
     Box(Modifier.fillMaxSize().zephyrBackdrop(animated = animate)) {
         val artwork: @Composable (Any?) -> Unit = { model ->
             if (model != null) {
-                AsyncImage(model, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = .11f)
+                AsyncImage(model, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = .18f)
             }
         }
         if (animate) Crossfade(backdropModel, Modifier.matchParentSize(), tween(250), label = "Game backdrop", content = artwork)
@@ -290,17 +300,17 @@ private fun ConsoleCoverflow(
                 Size(w * .88f, h * .72f), style = Stroke(.7.dp.toPx()))
         }
         val center = position.roundToInt()
-        val slots = if (games.size == 1) listOf(center) else (floor(position).toInt() - 3..floor(position).toInt() + 3).toList()
-        // Repeated visual slots keep small libraries continuous. Expose one accessible copy per game.
-        val accessible = slots.groupBy { Math.floorMod(it, games.size) }
-            .mapValues { (_, copies) -> copies.minBy { abs(it - position) } }
-        slots.sortedByDescending { abs(it - position) }.forEach { slot -> key(slot) {
+        // zIndex already orders the covers. Avoid per-frame grouping and sorting.
+        val anchor = floor(position).toInt()
+        val slots = if (games.size == 1) center..center else (anchor - 3)..(anchor + 3)
+        slots.forEach { slot -> key(slot) {
             val titleIndex = Math.floorMod(slot, games.size)
             val title = games[titleIndex]
             val relative = slot - position
             val depth = abs(relative)
             val scale = (1f - depth * .20f).coerceAtLeast(.48f)
-            val primary = accessible[titleIndex] == slot
+            val primary = games.size >= 7 ||
+                nearestCoverPosition(position, titleIndex, games.size).roundToInt() == slot
             Box(Modifier.offset(x = coverWidth * (relative * .73f), y = (-8 + depth * 15).dp)
                 .width(coverWidth).zIndex(4f - depth)
                 .graphicsLayer {
@@ -348,16 +358,21 @@ private fun ConsoleIdentity(
     onLaunchOptions: (() -> Unit)?, lastFps: String?, onFavorite: () -> Unit, modifier: Modifier, landscape: Boolean,
 ) {
     val c = Xd.colors
-    val shape = RoundedCornerShape(topStart = 36.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 36.dp)
-    Column(modifier.testTag("library-featured").then(if (landscape) Modifier.zephyrSurface(shape, true) else Modifier)
-        .padding(if (landscape) 18.dp else 0.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier.testTag("library-featured").zephyrSurface(ZephyrPanelShape, true)
+        .padding(if (landscape) 16.dp else 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Column(Modifier.testTag("library-featured-identity"), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(game.name, style = XdText.heroSm.copy(fontStyle = FontStyle.Italic, fontWeight = FontWeight.Bold,
+            Text(game.name, style = XdText.heroSm.copy(fontWeight = FontWeight.Bold,
                 fontSize = if (landscape) 25.sp else 28.sp, lineHeight = 31.sp), color = c.fg,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(formatLabel(game.format), style = XdText.small, color = c.fg2)
                 LibraryStatusLine(game, data)
+            }
+            val activity = data.played(game)
+            if (activity != null) {
+                val summary = listOfNotNull(playTime(activity), playedAgo(activity)).joinToString("  ·  ")
+                Text(summary, style = XdText.small, color = c.fg2, maxLines = 1,
+                    overflow = TextOverflow.Ellipsis)
             }
             if (lastFps != null) XdBadge(lastFps, icon = XdIcons.chart)
         }
@@ -396,7 +411,7 @@ private fun ConsolePlay(onClick: () -> Unit, enabled: Boolean, modifier: Modifie
 private fun LibraryQuickCover(title: Game, art: CoverArt, picked: Boolean, onClick: () -> Unit) {
     val c = Xd.colors
     val shape = RoundedCornerShape(10.dp)
-    Box(Modifier.fillMaxWidth().aspectRatio(1.25f).focusRing(shape).clip(shape)
+    Box(Modifier.fillMaxWidth().aspectRatio(.74f).focusRing(shape).clip(shape)
         .background(c.s2).border(1.dp, if (picked) c.acc else c.line, shape)
         .clickable(role = Role.Button, onClick = onClick)
         .semantics { contentDescription = title.name; selected = picked }) {
