@@ -62,11 +62,15 @@ namespace cvars {
 int32_t vulkan_submission_gpu_budget_ms = 0;
 bool log_gpu_frame_time_breakdown = false;
 bool vulkan_memexport_range_coherency = true;
+bool vulkan_army_tdc_direct_delta = true;
 bool vulkan_memexport_early_submit = false;
 }
 constexpr int VK_NULL_HANDLE = 0;
 
 struct Tracker {
+  struct {
+    uint64_t invalid_ranges = 0, open_exports = 0, older_exports = 0;
+  } army_window_;
   SharedMemory memory;
   SharedMemory* shared_memory_ = &memory;
   struct PendingMemexportReadback {
@@ -216,7 +220,15 @@ void CheckCoherency() {
     assert(tracker.full_waits == 1);
     prepare(6);
     tracker.AwaitMemexportForCoherency(page, 4);
+    // Submission 6 exported, 7 is already queued and 8 still recording.
+    // Retire 7, never read live output at 6 or force a split of 8.
+    assert(tracker.full_waits == 1 && tracker.waited_submission == 7);
+    assert(!tracker.memexport_readbacks_pending_ && tracker.submission_open_);
+    prepare(7);
+    tracker.submission_open_ = false;
+    tracker.AwaitMemexportForCoherency(page, 4);
     assert(tracker.full_waits == 2);
+    tracker.submission_open_ = true;
     prepare(7);
     tracker.AwaitMemexportForCoherency(kBufferSize - 1, 2);
     tracker.AwaitMemexportForCoherency(0, 0);

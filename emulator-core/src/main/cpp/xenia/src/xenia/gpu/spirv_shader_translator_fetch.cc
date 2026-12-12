@@ -2366,72 +2366,6 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
           }
         }
 
-        // The particle compositor compares 8-bit texture samples with a
-        // Xenos-rounded constant. For example, 51/255 has bits 0x3E4CCC00
-        // on Xenos, while the host sampler provides 0x3E4CCCCD.
-        if (is_pixel_shader() && cvars::spirv_texture_unorm8_precision) {
-          const uint32_t format_word_index = fetch_constant_word_0_index + 1;
-          id_vector_temp_.clear();
-          id_vector_temp_.push_back(const_int_0_);
-          id_vector_temp_.push_back(
-              builder_->makeIntConstant(int(format_word_index >> 2)));
-          id_vector_temp_.push_back(
-              builder_->makeIntConstant(int(format_word_index & 3)));
-          const spv::Id word = builder_->createLoad(
-              builder_->createAccessChain(spv::StorageClassUniform,
-                                          uniform_fetch_constants_,
-                                          id_vector_temp_),
-              spv::NoPrecision);
-          const spv::Id format = builder_->createBinOp(
-              spv::OpBitwiseAnd, type_uint_, word,
-              builder_->makeUintConstant(63));
-          constexpr uint32_t kUnorm8Formats =
-              (1u << uint32_t(xenos::TextureFormat::k_8)) |
-              (1u << uint32_t(xenos::TextureFormat::k_8_8_8_8)) |
-              (1u << uint32_t(xenos::TextureFormat::k_8_A)) |
-              (1u << uint32_t(xenos::TextureFormat::k_8_B)) |
-              (1u << uint32_t(xenos::TextureFormat::k_8_8)) |
-              (1u << uint32_t(xenos::TextureFormat::k_8_8_8_8_A));
-          const spv::Id format_bit = builder_->createBinOp(
-              spv::OpShiftLeftLogical, type_uint_, builder_->makeUintConstant(1),
-              builder_->createBinOp(spv::OpBitwiseAnd, type_uint_, format,
-                                    builder_->makeUintConstant(31)));
-          const spv::Id lower_format = builder_->createBinOp(
-              spv::OpULessThan, type_bool_, format,
-              builder_->makeUintConstant(32));
-          const spv::Id listed = builder_->createBinOp(
-              spv::OpINotEqual, type_bool_,
-              builder_->createBinOp(spv::OpBitwiseAnd, type_uint_, format_bit,
-                                    builder_->makeUintConstant(kUnorm8Formats)),
-              const_uint_0_);
-          // Integer fetches use the same normalized host views, but their
-          // samples must retain full precision before scaling to guest units.
-          const spv::Id fractional_fetch = builder_->createBinOp(
-              spv::OpIEqual, type_bool_,
-              builder_->createBinOp(spv::OpBitwiseAnd, type_uint_,
-                                    fetch_constant_word_3,
-                                    builder_->makeUintConstant(1)),
-              const_uint_0_);
-          const spv::Id unorm8_format = builder_->createBinOp(
-              spv::OpLogicalAnd, type_bool_, lower_format, listed);
-          const spv::Id mask = builder_->createTriOp(
-              spv::OpSelect, type_uint_,
-              builder_->createBinOp(spv::OpLogicalAnd, type_bool_,
-                                    unorm8_format, fractional_fetch),
-              builder_->makeUintConstant(0xFFFFFF00u),
-              builder_->makeUintConstant(0xFFFFFFFFu));
-          uint32_t remaining = used_result_nonzero_components;
-          uint32_t component;
-          while (xe::bit_scan_forward(remaining, &component)) {
-            remaining &= ~(1u << component);
-            const spv::Id bits = builder_->createUnaryOp(
-                spv::OpBitcast, type_uint_, result[component]);
-            result[component] = builder_->createUnaryOp(
-                spv::OpBitcast, type_float_,
-                builder_->createBinOp(spv::OpBitwiseAnd, type_uint_, bits, mask));
-          }
-        }
-
         // Apply the signednesses to all the needed components. If swizzling is
         // done in the shader rather than via the image view, unsigned or signed
         // source has already been selected into `result` - only need to bias or
@@ -2662,6 +2596,76 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
               result[result_component_index] = sign_phi_op->getResultId();
               builder_->getBuildPoint()->addInstruction(std::move(sign_phi_op));
             }
+          }
+        }
+
+        // Native view swizzles assign result[] only in the sign paths
+        // above. Never read it before those paths have merged.
+        // The particle compositor compares 8-bit texture samples with a
+        // Xenos-rounded constant. For example, 51/255 has bits 0x3E4CCC00
+        // on Xenos, while the host sampler provides 0x3E4CCCCD.
+        if (is_pixel_shader() && cvars::spirv_texture_unorm8_precision) {
+          const uint32_t format_word_index = fetch_constant_word_0_index + 1;
+          id_vector_temp_.clear();
+          id_vector_temp_.push_back(const_int_0_);
+          id_vector_temp_.push_back(
+              builder_->makeIntConstant(int(format_word_index >> 2)));
+          id_vector_temp_.push_back(
+              builder_->makeIntConstant(int(format_word_index & 3)));
+          const spv::Id word = LoadTextureFetchConstantWordFromTemp();
+          const spv::Id format = builder_->createBinOp(
+              spv::OpBitwiseAnd, type_uint_, word,
+              builder_->makeUintConstant(63));
+          constexpr uint32_t kUnorm8Formats =
+              (1u << uint32_t(xenos::TextureFormat::k_8)) |
+              (1u << uint32_t(xenos::TextureFormat::k_8_8_8_8)) |
+              (1u << uint32_t(xenos::TextureFormat::k_8_A)) |
+              (1u << uint32_t(xenos::TextureFormat::k_8_B)) |
+              (1u << uint32_t(xenos::TextureFormat::k_8_8)) |
+              (1u << uint32_t(xenos::TextureFormat::k_8_8_8_8_A));
+          const spv::Id format_bit = builder_->createBinOp(
+              spv::OpShiftLeftLogical, type_uint_, builder_->makeUintConstant(1),
+              builder_->createBinOp(spv::OpBitwiseAnd, type_uint_, format,
+                                    builder_->makeUintConstant(31)));
+          const spv::Id lower_format = builder_->createBinOp(
+              spv::OpULessThan, type_bool_, format,
+              builder_->makeUintConstant(32));
+          const spv::Id listed = builder_->createBinOp(
+              spv::OpINotEqual, type_bool_,
+              builder_->createBinOp(spv::OpBitwiseAnd, type_uint_, format_bit,
+                                    builder_->makeUintConstant(kUnorm8Formats)),
+              const_uint_0_);
+          // Integer fetches use the same normalized host views, but their
+          // samples must retain full precision before scaling to guest units.
+          const spv::Id fractional_fetch = builder_->createBinOp(
+              spv::OpIEqual, type_bool_,
+              builder_->createBinOp(spv::OpBitwiseAnd, type_uint_,
+                                    fetch_constant_word_3,
+                                    builder_->makeUintConstant(1)),
+              const_uint_0_);
+          const spv::Id unorm8_format = builder_->createBinOp(
+              spv::OpLogicalAnd, type_bool_, lower_format, listed);
+          const spv::Id fractional_unorm8 = builder_->createBinOp(
+              spv::OpLogicalAnd, type_bool_, unorm8_format, fractional_fetch);
+          uint32_t remaining = used_result_nonzero_components;
+          uint32_t component;
+          while (xe::bit_scan_forward(remaining, &component)) {
+            remaining &= ~(1u << component);
+            // Signed, biased and gamma-decoded components are not UNORM.
+            const spv::Id is_unsigned = builder_->createBinOp(
+                spv::OpIEqual, type_bool_, swizzled_signs[component],
+                builder_->makeUintConstant(uint32_t(xenos::TextureSign::kUnsigned)));
+            const spv::Id mask = builder_->createTriOp(
+                spv::OpSelect, type_uint_,
+                builder_->createBinOp(spv::OpLogicalAnd, type_bool_,
+                                      fractional_unorm8, is_unsigned),
+                builder_->makeUintConstant(0xFFFFFF00u),
+                builder_->makeUintConstant(0xFFFFFFFFu));
+            const spv::Id bits = builder_->createUnaryOp(
+                spv::OpBitcast, type_uint_, result[component]);
+            result[component] = builder_->createUnaryOp(
+                spv::OpBitcast, type_float_,
+                builder_->createBinOp(spv::OpBitwiseAnd, type_uint_, bits, mask));
           }
         }
 

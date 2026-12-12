@@ -278,6 +278,11 @@ DEFINE_bool(
     "Vulkan");
 
 DEFINE_bool(
+    vulkan_army_tdc_direct_delta, false,
+    "Compare completed Army TDC shader exports in cached coherent memory.",
+    "Vulkan");
+
+DEFINE_bool(
     vulkan_army_tdc_refresh_exports, false,
     "Refresh CPU uploads after frames with shader exports, preserving GPU pages.",
     "Vulkan");
@@ -2352,6 +2357,7 @@ bool VulkanCommandProcessor::SetupContext() {
 
 void VulkanCommandProcessor::ShutdownContext() {
   army_frame_ = {};
+  army_window_ = {};
   army_tdc_ssao_logged_ = false;
   AwaitAllQueueOperationsCompletion();
 
@@ -5891,37 +5897,25 @@ bool VulkanCommandProcessor::EnsureMemexportSnapshotBuffer(uint32_t size) {
 bool VulkanCommandProcessor::StoreMemexportChanges(uint32_t address,
                                                    uint32_t size,
                                                    const uint8_t* before) {
-  memexport_readback_after_.resize(size);
-  if (!shared_memory_->ReadHostMapped(address, size,
-                                      memexport_readback_after_.data())) {
-    XELOGE("Memexport readback failed at {:08X} ({} bytes)", address, size);
-    return false;
+  const uint8_t* after = cvars::vulkan_army_tdc_direct_delta
+      ? shared_memory_->CompletedExportView(address, size) : nullptr;
+  if (!after) {
+    memexport_readback_after_.resize(size);
+    if (!shared_memory_->ReadHostMapped(address, size,
+                                        memexport_readback_after_.data())) {
+      XELOGE("Memexport readback failed at {:08X} ({} bytes)", address, size);
+      return false;
+    }
+    after = memexport_readback_after_.data();
+  } else {
+    army_window_.direct_bytes += size;
   }
-  const uint8_t* after = memexport_readback_after_.data();
   volatile uint8_t* guest =
       static_cast<volatile uint8_t*>(memory_->TranslatePhysical(address));
-  uint32_t changed = 0;
-  uint32_t offset = 0;
-  for (; offset + 8 <= size; offset += 8) {
-    uint64_t before_word, after_word;
-    std::memcpy(&before_word, before + offset, sizeof(before_word));
-    std::memcpy(&after_word, after + offset, sizeof(after_word));
-    if (before_word == after_word) {
-      continue;
-    }
-    for (uint32_t j = offset; j < offset + 8; ++j) {
-      if (before[j] != after[j]) {
-        guest[j] = after[j];
-        ++changed;
-      }
-    }
-  }
-  for (; offset < size; ++offset) {
-    if (before[offset] != after[offset]) {
-      guest[offset] = after[offset];
-      ++changed;
-    }
-  }
+  const uint32_t changed = PublishExportDelta(
+      guest, before, after, size, cvars::vulkan_army_tdc_direct_delta);
+  army_window_.read_bytes += size;
+  army_window_.changed_bytes += changed;
   if (changed) {
     shared_memory_->NoteGuestCopy(
         address, size, SharedMemory::GuestCopySource::kMemexportReadback);
@@ -5942,6 +5936,7 @@ bool VulkanCommandProcessor::TryAwaitMemexportReadbacksForRange(
   if (!size || base >= SharedMemory::kBufferSize ||
       size > SharedMemory::kBufferSize - base ||
       shared_memory_host_and_edram_descriptor_set_ != VK_NULL_HANDLE) {
+    ++army_window_.invalid_ranges;
     ++vk_frame_sync_stats_.memexport_range_fallbacks;
     return false;
   }
@@ -5968,9 +5963,13 @@ bool VulkanCommandProcessor::TryAwaitMemexportReadbacksForRange(
   // if no later submitted GPU work can overwrite those bytes.
   const uint64_t last_export_submission =
       pending_memexport_readbacks_.back().submission;
-  if (submission_open_ &&
-      last_export_submission == GetCurrentSubmission() - 1) {
-    CheckSubmissionCompletionAndDeviceLoss(last_export_submission);
+  // Retire through the newest *submitted* work, including any writes
+  // following the export. No queued GPU operation can still overwrite it.
+  // Do not close unrelated work that is still being recorded.
+  const uint64_t next = GetCurrentSubmission();
+  if (submission_open_ && last_export_submission < next &&
+      (last_export_submission == next - 1 || cvars::vulkan_army_tdc_direct_delta)) {
+    CheckSubmissionCompletionAndDeviceLoss(GetCurrentSubmission() - 1);
     if (!memexport_readbacks_pending_) {
       memexport_await_pending_ = false;
       ++vk_frame_sync_stats_.memexport_range_waits;
@@ -5978,6 +5977,11 @@ bool VulkanCommandProcessor::TryAwaitMemexportReadbacksForRange(
     }
   }
 
+  if (last_export_submission == GetCurrentSubmission()) {
+    ++army_window_.open_exports;
+  } else {
+    ++army_window_.older_exports;
+  }
   ++vk_frame_sync_stats_.memexport_range_fallbacks;
   return false;
 }
@@ -9368,6 +9372,14 @@ void VulkanCommandProcessor::CheckSubmissionCompletionAndDeviceLoss(
       }
       vk_submit_times_.pop_front();
     }
+  } else if (cvars::vulkan_army_tdc_direct_delta && await_submission &&
+             await_submission > GetCompletedSubmission()) {
+    const uint64_t begin = FrameStatsNow();
+    completion_timeline_.AwaitSubmissionAndUpdateCompleted(await_submission);
+    const uint64_t elapsed = FrameStatsNow() - begin;
+    army_window_.wait_ns += elapsed;
+    ++army_window_.waits;
+    if (memexport_await_reason_) army_window_.export_wait_ns += elapsed;
   } else {
     completion_timeline_.AwaitSubmissionAndUpdateCompleted(await_submission);
   }
@@ -10104,19 +10116,32 @@ bool VulkanCommandProcessor::EndSubmission(bool is_swap) {
     const bool refresh = army_frame_.Refresh(cvars::clear_memory_page_state,
                                              cvars::vulkan_army_tdc_refresh_exports);
     if (refresh) shared_memory_->SetSystemPageBlocksValidWithGpuDataWritten();
-    if ((cvars::vulkan_army_tdc_refresh_exports ||
+    if ((cvars::vulkan_army_tdc_direct_delta || cvars::vulkan_army_tdc_refresh_exports ||
          cvars::vulkan_army_tdc_neutralize_ssao) &&
         (frame_current_ == 1 || frame_current_ % 120 == 0)) {
       const auto& stats = vk_frame_sync_stats_;
       XELOGI("ArmyFrame frame={} exports={} refresh={} filter={} ao={} "
              "unpaired={} duplicate_fetches={} pending={} totals_draws={} "
-             "resolves={} wait_us={} range_skips={} range_waits={} fallbacks={}",
+             "resolves={} range_skips={} range_waits={} fallbacks={}",
              frame_current_, army_frame_.exported, refresh,
              cvars::vulkan_filter_float_constants, army_frame_.fills,
              army_frame_.rejected, army_frame_.duplicate_fetches,
              pending_memexport_readbacks_.size(), stats.draws, stats.resolves,
-             stats.await_ns / 1000, stats.memexport_range_skips,
+             stats.memexport_range_skips,
              stats.memexport_range_waits, stats.memexport_range_fallbacks);
+      const auto& w = army_window_;
+      XELOGI("ArmyWindow frame={} timing={} waits={} wait_us={} export_wait_us={} "
+             "read_bytes={} direct_bytes={} changed_bytes={} invalid={} open={} "
+             "older={} zpd_mode={} zpd_begun={} zpd_failed={} swizzle={} fsi={}",
+             frame_current_, cvars::vulkan_army_tdc_direct_delta &&
+                 !cvars::log_gpu_frame_time_breakdown,
+             w.waits, w.wait_ns / 1000, w.export_wait_ns / 1000,
+             w.read_bytes, w.direct_bytes, w.changed_bytes, w.invalid_ranges,
+             w.open_exports, w.older_exports, uint32_t(GetZPDMode()),
+             zpd_stats_.logical_begun, zpd_stats_.failed,
+             bool(GetVulkanDevice()->properties().imageViewFormatSwizzle),
+             render_target_cache_->GetPath() == RenderTargetCache::Path::kPixelShaderInterlock);
+      army_window_ = {};
     }
     army_frame_ = {};
 

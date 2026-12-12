@@ -1637,6 +1637,7 @@ class VulkanCommandProcessor final : public CommandProcessor {
   // with their submission and where their snapshot is in the snapshot buffer
   // (filled from 0 by the exports since it was last empty).
   ArmyTdcFrame army_frame_;
+  ArmyTdcWindow army_window_;
   bool army_tdc_ssao_logged_ = false;
 
   struct PendingMemexportReadback {

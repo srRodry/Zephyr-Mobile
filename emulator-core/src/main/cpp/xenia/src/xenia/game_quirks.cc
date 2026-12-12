@@ -45,10 +45,10 @@ static const Quirk kQuirks[] = {
      "refresh uploaded page state for Army of Two rendering corruption"},
     // The Devil's Cartel consumes shader export data on the guest CPU.
     // Use the existing host-mapped readback path if direct import is unavailable.
-    {0x454109AB, "vulkan_army_tdc_refresh_exports", true,
-     "refresh CPU-uploaded pages after Army TDC export frames"},
-    {0x454109AB, "vulkan_filter_float_constants", false,
-     "use baseline float constant invalidation for Army TDC geometry"},
+    // Refreshing every export frame did not restore the gate in build 106.
+    // Keep that option opt-in and retain the normal constant delta filter.
+    {0x454109AB, "vulkan_army_tdc_direct_delta", true,
+     "compare completed exports directly on coherent cached memory"},
     {0x454109AB, "memexport_enable", true,
      "make shader exports visible to the Army TDC guest CPU"},
     {0x454109AB, "readback_resolve", "uma",
@@ -59,9 +59,9 @@ static const Quirk kQuirks[] = {
      "start Army TDC deferred shader exports before guest coherency waits"},
     {0x454109AB, "memexport_await_fences", true,
      "publish Army TDC shader exports before guest-visible fences"},
-    // Visibility probe for the missing terrain in the outdoor TDC scene.
-    {0x454109AB, "occlusion_query", "fake",
-     "keep geometry visible while testing Army TDC occlusion results"},
+    // Fake returns only 80-100 samples and ignores records without sentinels.
+    {0x454109AB, "occlusion_query", "fast",
+     "use asynchronous visibility reports for Army TDC geometry"},
     {0x454109AB, "async_shader_skip_draws", false,
      "preserve Army TDC draws while shader translation is pending"},
     {0x454109AB, "vulkan_async_skip_draws", false,

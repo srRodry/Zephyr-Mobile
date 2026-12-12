@@ -8,6 +8,14 @@ import tempfile
 
 root = Path(__file__).resolve().parents[1]
 base = root / 'emulator-core/src/main/cpp/xenia/src'
+# Both native and manual swizzle paths must have produced the result
+# before the precision fix is applied. Also guard against integer truncation.
+fetch = (base / 'xenia/gpu/spirv_shader_translator_fetch.cc').read_text()
+mask = fetch.index('if (is_pixel_shader() && cvars::spirv_texture_unorm8_precision)')
+assert fetch.index('result[result_component_index] = sign_phi_op->getResultId()') < mask
+scale = fetch.index('if (cvars::texture_integer_num_format)', mask)
+for guard in ('fractional_fetch', 'TextureSign::kUnsigned)', '0xFFFFFF00u', 'swizzled_signs[component]'):
+    assert guard in fetch[mask:scale]
 config = (base / 'xenia/config.cc').read_text()
 load = config.split('uint32_t LoadGameConfigForFile(', 1)[1].split('// Writes a temporary', 1)[0]
 assert load.index('xe::game_quirks::Apply(title_id)') < load.index('const auto config = ParseConfig(game_config_path)')
@@ -33,6 +41,8 @@ extern std::unordered_map<std::string, IConfigVar*>* ConfigVars;
     (path / 'xenia/base/logging.h').write_text('#pragma once\n#define XELOGI(...) ((void)0)\n#define XELOGW(...) ((void)0)\n')
     (path / 'test.cc').write_text(r'''
 #include <cassert>
+#include <array>
+#include <random>
 #include "xenia/game_quirks.h"
 #include "xenia/gpu/vulkan/army_tdc_frame.h"
 #include "xenia/base/cvar.h"
@@ -46,6 +56,28 @@ template<class T> struct Var : cvar::IConfigVar {
 };
 int main() {
  using xe::gpu::vulkan::ArmyTdcFrame;
+ // The guest may have changed other bytes since the GPU snapshot.
+ std::mt19937 random(454109);
+ for (unsigned n = 0; n <= 512; ++n) {
+   for (unsigned trial = 0; trial < 64; ++trial) {
+     std::array<uint8_t, 544> before{}, after{}, guest{}, expected{};
+     const unsigned start = trial % 16;
+     for (unsigned i = 0; i < guest.size(); ++i) {
+       guest[i] = expected[i] = random();
+       before[i] = after[i] = random();
+       if (i >= start && i < start + n && (random() % 64) < trial) {
+         after[i] ^= 0x80;
+         expected[i] = after[i];
+       }
+     }
+     auto reference = guest;
+     auto count = xe::gpu::vulkan::PublishExportDelta(
+         reference.data()+start, before.data()+start, after.data()+start, n, false);
+     auto fast = xe::gpu::vulkan::PublishExportDelta(
+         guest.data()+start, before.data()+start, after.data()+start, n, true);
+     assert(guest == expected && reference == expected && fast == count);
+   }
+ }
  ArmyTdcFrame frame;
  constexpr uint32_t mask = 0x1D9D2000, bytes = ArmyTdcFrame::kMaskBytes;
  assert(bytes == 225280 && !frame.Consume(mask, bytes));
@@ -69,7 +101,7 @@ int main() {
  Var<bool> refresh, exports, fences, skip_shader, skip_pipeline;
  Var<bool> accurate_resolve, destination_packing, integer_fetch, frame_timing, pass_timing;
  Var<bool> selective_readback, neutralize_ssao, unorm8_precision, sanitize_hdr, range_coherency;
- Var<bool> early_submit, callsites, selective_refresh, float_filter;
+ Var<bool> early_submit, callsites, selective_refresh, float_filter, direct_delta;
  Var<int64_t> slow_submission, drain_window;
  Var<std::string> resolve, visibility;
  std::unordered_map<std::string, cvar::IConfigVar*> variables{{"clear_memory_page_state", &refresh}};
@@ -80,7 +112,8 @@ int main() {
  for (uint32_t title : {0x454108D8u, 0x454109ABu, 0x41560815u, 0x4D5309C9u}) {
    xe::game_quirks::Apply(title); assert(refresh.writes == 1);
  }
- variables.insert({{"vulkan_army_tdc_refresh_exports", &selective_refresh},
+ variables.insert({{"vulkan_army_tdc_direct_delta", &direct_delta},
+                   {"vulkan_army_tdc_refresh_exports", &selective_refresh},
                    {"vulkan_filter_float_constants", &float_filter},
                    {"memexport_enable", &exports}, {"memexport_await_fences", &fences},
                    {"vulkan_memexport_range_coherency", &range_coherency},
@@ -101,7 +134,7 @@ int main() {
                    {"vulkan_frame_sync_callsite_stats", &callsites}});
  for (uint32_t title : {0x454107F8u, 0x454108D8u, 0x41560815u, 0x4D5309C9u}) {
    xe::game_quirks::Apply(title);
-   assert(selective_refresh.writes == 0 && float_filter.writes == 0);
+   assert(!selective_refresh.writes && !float_filter.writes && !direct_delta.writes);
    assert(exports.writes == 0 && fences.writes == 0 && skip_shader.writes == 0 &&
           skip_pipeline.writes == 0 && resolve.writes == 0);
    assert(visibility.writes == 0 && selective_readback.writes == 0 && neutralize_ssao.writes == 0 &&
@@ -111,10 +144,10 @@ int main() {
           integer_fetch.writes == 0 && frame_timing.writes == 0 && pass_timing.writes == 0 &&
           slow_submission.writes == 0 && drain_window.writes == 0 && callsites.writes == 0);
  }
- assert(xe::game_quirks::Apply(0x454109AB) == 22);
- assert(selective_refresh.writes == 1 && selective_refresh.current);
- assert(float_filter.writes == 1 && !float_filter.current);
- assert(visibility.current == "fake");
+ assert(xe::game_quirks::Apply(0x454109AB) == 21);
+ assert(!selective_refresh.writes && direct_delta.writes == 1 && direct_delta.current);
+ assert(!float_filter.writes);
+ assert(visibility.current == "fast");
  assert(drain_window.writes == 1 && drain_window.current == 1);
  assert(callsites.writes == 1 && !callsites.current);
  assert(sanitize_hdr.writes == 1 && sanitize_hdr.current);

@@ -97,6 +97,17 @@ class VulkanSharedMemory : public SharedMemory {
   bool ReadHostMapped(uint32_t guest_address, uint32_t length,
                       void* dest) const;
 
+  // Only after the GPU-to-host barrier and completion of all export
+  // submissions. The mapped allocation is cached. A non-coherent mapping
+  // must still pass through ReadHostMapped for atom-aligned invalidation.
+  const uint8_t* CompletedExportView(uint32_t address, uint32_t length) const {
+    if (!host_mapped_data_ || !host_mapped_coherent_ || zero_copy_ ||
+        !length || uint64_t(address) + length > kBufferSize) {
+      return nullptr;
+    }
+    return host_mapped_data_ + address;
+  }
+
   // A host-imported (guest RAM) copy of the buffer, or VK_NULL_HANDLE if
   // unavailable. Bound instead of buffer() for memexport-touching draws so
   // their output is coherent with the CPU (no clobber) - it aliases guest RAM.
