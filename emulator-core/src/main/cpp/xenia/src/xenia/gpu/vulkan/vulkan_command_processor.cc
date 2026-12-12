@@ -12,6 +12,7 @@
 #include <set>
 
 #include "xenia/gpu/vulkan/vulkan_command_processor.h"
+#include "xenia/gpu/vulkan/constant_delta.h"
 
 #include <atomic>
 #include <chrono>
@@ -337,6 +338,12 @@ DEFINE_bool(
     "bitmask+shader-pointer+sampler-vector descriptor-set reuse gate instead of "
     "XenDroid's content-hash gate. For A/B comparison; default false = the hash "
     "gate.",
+    "Vulkan");
+
+DEFINE_bool(
+    vulkan_filter_float_constants, true,
+    "Compare short float constant packets before invalidating active shader "
+    "buffers. Disable for baseline measurements.",
     "Vulkan");
 
 DEFINE_bool(
@@ -2611,11 +2618,17 @@ void VulkanCommandProcessor::WriteRegister(uint32_t index, uint32_t value) {
     constant_value_unchanged = register_file_->values[index] == value;
   }
 
+  const bool same_float =
+      index >= XE_GPU_REG_SHADER_CONSTANT_000_X &&
+      index <= XE_GPU_REG_SHADER_CONSTANT_511_W && frame_open_ &&
+      cvars::vulkan_filter_float_constants &&
+      register_file_->values[index] == value;
+
   CommandProcessor::WriteRegister(index, value);
 
   if (index >= XE_GPU_REG_SHADER_CONSTANT_000_X &&
       index <= XE_GPU_REG_SHADER_CONSTANT_511_W) {
-    if (frame_open_) {
+    if (frame_open_ && !same_float) {
       uint32_t float_constant_index =
           (index - XE_GPU_REG_SHADER_CONSTANT_000_X) >> 2;
       if (float_constant_index >= 256) {
@@ -2658,6 +2671,24 @@ void VulkanCommandProcessor::WriteRegister(uint32_t index, uint32_t value) {
 }
 void VulkanCommandProcessor::WriteShaderConstantsFromMem(
     uint32_t start_index, uint32_t* base, uint32_t num_registers) {
+  constexpr uint32_t kFloatBuffers =
+      (UINT32_C(1) << SpirvShaderTranslator::kConstantBufferFloatVertex) |
+      (UINT32_C(1) << SpirvShaderTranslator::kConstantBufferFloatPixel);
+  if (frame_open_ && (current_constant_buffers_up_to_date_ & kFloatBuffers) &&
+      num_registers <= constant_delta::kMaxWords &&
+      cvars::vulkan_filter_float_constants) {
+    auto delta = constant_delta::Update(
+        &register_file_->values[start_index], base, num_registers,
+        [](uint32_t* dst, const uint32_t* src, uint32_t n) {
+          xe::copy_and_swap_32_unaligned(dst, src, n);
+        });
+    if (!delta.count) return;
+    start_index += delta.first;
+    num_registers = delta.count;
+  } else {
+    xe::copy_and_swap_32_unaligned(&register_file_->values[start_index], base,
+                                   num_registers);
+  }
   if (frame_open_) {
     // One usage-map scan for the whole range instead of a map test per
     // register (the float constant maps are indexed by vec4 constant).
@@ -2686,8 +2717,6 @@ void VulkanCommandProcessor::WriteShaderConstantsFromMem(
       current_constant_buffers_up_to_date_ &= ~kFloatPixelBit;
     }
   }
-  xe::copy_and_swap_32_unaligned(&register_file_->values[start_index], base,
-                                 num_registers);
 }
 
 void VulkanCommandProcessor::WriteBoolLoopFromMem(uint32_t start_index,
@@ -2716,6 +2745,7 @@ void VulkanCommandProcessor::WriteBoolLoopFromMem(uint32_t start_index,
 void VulkanCommandProcessor::WriteFetchFromMem(uint32_t start_index,
                                                uint32_t* base,
                                                uint32_t num_registers) {
+  if (!num_registers) return;
   if (!cvars::vulkan_skip_redundant_fetch_constant_writes) {
     current_constant_buffers_up_to_date_ &=
         ~(UINT32_C(1) << SpirvShaderTranslator::kConstantBufferFetch);
@@ -2724,15 +2754,11 @@ void VulkanCommandProcessor::WriteFetchFromMem(uint32_t start_index,
     uint32_t last_slot = (start_index + num_registers - 1 -
                           XE_GPU_REG_SHADER_CONSTANT_FETCH_00_0) /
                          6;
-    for (uint32_t slot = first_slot; slot <= last_slot; ++slot) {
-      uint32_t slot_bit_clear = ~(UINT32_C(1) << slot);
-      current_samplers_fetch_up_to_date_vertex_ &= slot_bit_clear;
-      current_samplers_fetch_up_to_date_pixel_ &= slot_bit_clear;
-      fetch_constants_decode_needed_ |= ~slot_bit_clear;
-    }
-    if (texture_cache_) {
-      texture_cache_->TextureFetchConstantsWritten(first_slot, last_slot);
-    }
+    const uint32_t slots = constant_delta::SlotMask(first_slot, last_slot);
+    current_samplers_fetch_up_to_date_vertex_ &= ~slots;
+    current_samplers_fetch_up_to_date_pixel_ &= ~slots;
+    fetch_constants_decode_needed_ |= slots;
+    if (texture_cache_) texture_cache_->TextureFetchMaskWritten(slots);
     xe::copy_and_swap_32_unaligned(&register_file_->values[start_index], base,
                                    num_registers);
     return;
@@ -2740,7 +2766,7 @@ void VulkanCommandProcessor::WriteFetchFromMem(uint32_t start_index,
   // Per-fetch-slot value compare, same semantics as the per-register path:
   // the identical fetch constants games re-emit every draw must not dirty
   // texture bindings, the fetch constant buffer or the sampler caches.
-  bool any_changed = false;
+  uint32_t changed_slots = 0;
   uint32_t index = start_index;
   uint32_t* src = base;
   uint32_t remaining = num_registers;
@@ -2756,20 +2782,17 @@ void VulkanCommandProcessor::WriteFetchFromMem(uint32_t start_index,
       register_file_->values[index + i] = value;
     }
     if (slot_changed) {
-      any_changed = true;
-      uint32_t slot_bit_clear = ~(UINT32_C(1) << slot);
-      current_samplers_fetch_up_to_date_vertex_ &= slot_bit_clear;
-      current_samplers_fetch_up_to_date_pixel_ &= slot_bit_clear;
-      fetch_constants_decode_needed_ |= ~slot_bit_clear;
-      if (texture_cache_) {
-        texture_cache_->TextureFetchConstantWritten(slot);
-      }
+      changed_slots |= UINT32_C(1) << slot;
     }
     index += count;
     src += count;
     remaining -= count;
   }
-  if (any_changed) {
+  if (changed_slots) {
+    if (texture_cache_) texture_cache_->TextureFetchMaskWritten(changed_slots);
+    current_samplers_fetch_up_to_date_vertex_ &= ~changed_slots;
+    current_samplers_fetch_up_to_date_pixel_ &= ~changed_slots;
+    fetch_constants_decode_needed_ |= changed_slots;
     current_constant_buffers_up_to_date_ &=
         ~(UINT32_C(1) << SpirvShaderTranslator::kConstantBufferFetch);
   }

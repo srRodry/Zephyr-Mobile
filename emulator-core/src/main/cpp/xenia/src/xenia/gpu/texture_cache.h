@@ -155,6 +155,9 @@ class TextureCache {
     return false;
   }
 
+  void TextureFetchMaskWritten(uint32_t changed_slots) {
+    texture_bindings_in_sync_ &= ~changed_slots;
+  }
   void TextureFetchConstantWritten(uint32_t index) {
     texture_bindings_in_sync_ &= ~(UINT32_C(1) << index);
   }
