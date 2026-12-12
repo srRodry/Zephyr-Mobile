@@ -43,14 +43,16 @@ static std::vector<uint8_t> MakeBlob(const pcf::Identity& id, uint8_t fill, size
 static std::vector<uint8_t> ReadAll(const fs::path& path) {
   std::vector<uint8_t> bytes(static_cast<size_t>(fs::file_size(path)));
   FILE* f = std::fopen(path.string().c_str(), "rb");
-  CHECK(f && std::fread(bytes.data(), 1, bytes.size(), f) == bytes.size());
+  CHECK(f);
+  if (!bytes.empty()) CHECK(std::fread(bytes.data(), 1, bytes.size(), f) == bytes.size());
   std::fclose(f);
   return bytes;
 }
 
 static void WriteAll(const fs::path& path, const std::vector<uint8_t>& bytes) {
   FILE* f = std::fopen(path.string().c_str(), "wb");
-  CHECK(f && std::fwrite(bytes.data(), 1, bytes.size(), f) == bytes.size());
+  CHECK(f);
+  if (!bytes.empty()) CHECK(std::fwrite(bytes.data(), 1, bytes.size(), f) == bytes.size());
   std::fclose(f);
 }
 
