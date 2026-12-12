@@ -102,12 +102,13 @@ private fun ZephyrGuideAccess(modifier: Modifier) {
 /** Landscape areas stay scrollable even on short displays; no navigation target is clipped. */
 @Composable
 fun ZephyrBladeRail(current: XdArea?, modifier: Modifier = Modifier) {
-    Column(modifier.width(128.dp).fillMaxHeight().background(Xd.colors.bg.copy(alpha = .88f)).testTag("zephyr-navigation-landscape")
+    val compact = LocalDensity.current.fontScale <= 1.15f
+    Column(modifier.width(if (compact) 96.dp else 136.dp).fillMaxHeight().background(Xd.colors.bg.copy(alpha = .88f)).testTag("zephyr-navigation-landscape")
         .windowInsetsPadding(WindowInsets.safeDrawing.part(top = true, bottom = true, start = true))) {
         ZephyrGuideAccess(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp))
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
             .padding(horizontal = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            BladeGroup.entries.forEach { group -> BladeTab(group, current, Modifier.fillMaxWidth(), showIcon = true) }
+            BladeGroup.entries.forEach { group -> BladeTab(group, current, Modifier.fillMaxWidth(), showIcon = true, stacked = compact) }
         }
         BladeProfile(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 4.dp))
     }
@@ -128,7 +129,7 @@ private fun BladeIdentity(modifier: Modifier) {
 private fun BladeProfile(modifier: Modifier) {
     val nav = LocalXdNavigator.current
     val shape = ZephyrActionShape
-    Row(modifier.heightIn(min = 48.dp).focusRing(shape).clip(shape)
+    Row(modifier.heightIn(min = 48.dp).focusRing(shape).zephyrSurface(shape)
         .clickable(role = Role.Button) { nav.area(XdArea.PROFILES) }.padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         Icon(XdIcons.user, stringResource(R.string.xd_area_profiles), Modifier.size(18.dp), tint = Xd.colors.chrome)
@@ -169,6 +170,7 @@ private fun BladeTab(group: BladeGroup, current: XdArea?, modifier: Modifier, sh
                 .clickable(role = Role.Tab, onClick = open).semantics { selected = picked }
                 .padding(horizontal = 2.dp, vertical = 4.dp), horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center) {
+                if (picked) Box(Modifier.width(22.dp).height(2.dp).background(c.acc))
                 val tint = if (picked) c.acc else c.fg2
                 Icon(icon, null, Modifier.size(20.dp), tint = tint)
                 Text(label, style = XdText.small.copy(fontSize = 10.sp, lineHeight = 13.sp),

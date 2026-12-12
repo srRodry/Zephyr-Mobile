@@ -304,10 +304,23 @@ private fun NowBody(
                 }
             }
             XdKv(listOfNotNull(
+                state.gpu?.takeIf { it.isNotBlank() }?.let { stringResource(R.string.fr_check_gpu) to it },
                 state.selectedAt?.let { stringResource(R.string.xd_drv_chosen_at) to java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM,
                     java.text.DateFormat.SHORT).format(java.util.Date(it)) },
                 stringResource(R.string.xd_set_driver_last) to (last?.driver?.label ?: "—"),
             ))
+            last?.let { run ->
+                val title = run.titleId?.let { gameName(it) ?: it }
+                val median = run.performance?.fpsPercentile(0.5)
+                val low = run.performance?.fpsPercentile(0.05)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (title != null) Text(title, style = XdText.label, color = c.fg)
+                    if (median != null && low != null) {
+                        XdBadge(stringResource(R.string.xd_lib_fps_line, median, low), icon = XdIcons.chart)
+                    }
+                }
+            }
             val loaded = last?.driver
             when (xendroid.compose.driver.DriverIdentity.effective(current, loaded, last?.startedAt, state.selectedAt)) {
                 xendroid.compose.driver.DriverIdentity.Companion.Effective.NOT_RUN_YET ->
@@ -320,9 +333,18 @@ private fun NowBody(
                 xendroid.compose.driver.DriverIdentity.Companion.Effective.RAN -> XdNote(stringResource(R.string.xd_drv_eff_ran), tone = NoteTone.OK)
                 null -> {}
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 state.previous?.takeIf { it != current }?.let { previous ->
-                    val there = previous.isEmpty() || java.io.File(previous).isFile
+                    var available by remember(previous, state.installed) {
+                        mutableStateOf<Boolean?>(if (previous.isEmpty()) true else null)
+                    }
+                    LaunchedEffect(previous, state.installed) {
+                        if (previous.isNotEmpty()) {
+                            available = withContext(Dispatchers.IO) { java.io.File(previous).isFile }
+                        }
+                    }
+                    val there = available ?: return@let
                     XdButton(if (there) stringResource(R.string.xd_drv_back_to, driverName(context, previous)) else stringResource(R.string.drv_previous_gone),
                         { state.select(previous, current) }, size = XdButtonSize.SM, icon = XdIcons.reset, enabled = there)
                 }

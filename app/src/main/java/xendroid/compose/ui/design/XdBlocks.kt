@@ -84,8 +84,8 @@ fun XdCard(
 fun XdCardHeader(title: String, icon: ImageVector? = null, trailing: String? = null) {
     val c = Xd.colors
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (icon != null) Icon(icon, null, Modifier.size(15.dp), tint = c.chrome)
-        Text(title.uppercase(), style = XdText.cardHead, color = c.fg3, maxLines = 1, overflow = TextOverflow.Ellipsis,
+        if (icon != null) Icon(icon, null, Modifier.size(18.dp), tint = c.acc)
+        Text(title, style = XdText.label, color = c.fg, maxLines = 2, overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f, fill = trailing != null))
         if (trailing != null) Text(trailing, style = XdText.small.copy(fontSize = 12.sp), color = c.fg2, maxLines = 1)
     }
@@ -129,7 +129,8 @@ fun XdGroupHeader(title: String, count: Int? = null, modifier: Modifier = Modifi
     val c = Xd.colors
     Row(modifier.padding(start = 2.dp, top = 14.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(title.uppercase(), style = XdText.cardHead, color = c.fg3)
+        Box(Modifier.width(3.dp).height(14.dp).background(c.acc))
+        Text(title, style = XdText.label, color = c.fg2)
         if (count != null) Text(count.toString(), style = XdText.monoNum, color = c.fg3)
     }
 }

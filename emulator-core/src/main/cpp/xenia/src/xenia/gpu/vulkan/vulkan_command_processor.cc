@@ -533,6 +533,9 @@ void PollDebugPropertyOverrides(CommandProcessor& command_processor) {
     return;
   }
   frames_since_poll = 0;
+  PollDebugPropertyOverride("debug.xendroid.skip_redundant_float_consts",
+                            "vulkan_filter_float_constants",
+                            cvars::vulkan_filter_float_constants);
   PollDebugPropertyOverride("debug.xendroid.resolve_clear_in_guest_pass",
                             "vulkan_resolve_clear_in_guest_pass",
                             cvars::vulkan_resolve_clear_in_guest_pass);

@@ -101,7 +101,7 @@ fun XdSheet(
         ) {
             val landscape = maxWidth > maxHeight
             val maxW = if (wide) 660.dp else 560.dp
-            val shape = if (landscape) RoundedCornerShape(20.dp) else RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
+            val shape = if (landscape) ZephyrPanelShape else RoundedCornerShape(topStart = 22.dp, topEnd = 8.dp)
             Column(
                 modifier
                     .align(if (landscape) Alignment.Center else Alignment.BottomCenter)
@@ -253,12 +253,11 @@ fun XdToastHost(state: XdToastState, modifier: Modifier = Modifier) {
         AnimatedVisibility(toast != null, enter = fadeIn() + slideInVertically { it / 3 }, exit = fadeOut() + slideOutVertically { it / 3 }) {
             val t = toast ?: return@AnimatedVisibility
             Row(
-                Modifier.padding(horizontal = 16.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xF7161C19))
-                    .border(1.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
+                Modifier.padding(horizontal = 16.dp).zephyrSurface(ZephyrPanelShape, emphasized = true)
                     .padding(start = 16.dp, end = 12.dp, top = 10.dp, bottom = 10.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text(t.message, style = XdText.bodySm, color = Color(0xFFEEF4EF), maxLines = 3, overflow = TextOverflow.Ellipsis,
+                Text(t.message, style = XdText.bodySm, color = c.fg, maxLines = 3, overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false))
                 if (t.action != null) Text(
                     t.action, style = XdText.labelSm.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold), color = c.acc,
