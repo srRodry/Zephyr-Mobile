@@ -21,6 +21,7 @@ SOURCE = r"""
 #include <deque>
 #include <iterator>
 #include <random>
+#include "../base/zephyr_edge30_policy.h"
 
 struct SharedMemory {
   static constexpr uint32_t kBufferSize = 512u * 1024 * 1024;
@@ -58,6 +59,8 @@ uint32_t clear_lowest_bit(uint32_t value) { return value & (value - 1); }
 }
 
 namespace cvars {
+int32_t vulkan_submission_gpu_budget_ms = 0;
+bool log_gpu_frame_time_breakdown = false;
 bool vulkan_memexport_range_coherency = true;
 bool vulkan_memexport_early_submit = false;
 }
@@ -83,6 +86,12 @@ struct Tracker {
   bool scratch_buffer_used_ = false;
   bool memexport_readbacks_in_submission_ = false;
   uint32_t draws_since_submission_ = 0;
+  bool frame_timestamp_mapping_ = false;
+  double submission_gpu_ns_per_unit_ = 0;
+  struct {
+    uint32_t resolves = 0, texture_loads = 0;
+    uint64_t texture_load_texels = 0, upload_bytes = 0;
+  } submission_work_;
   uint32_t memexport_early_submissions_in_frame_ = 0;
   bool pipelines_ready = true;
   bool submit_succeeds = true;
@@ -232,6 +241,21 @@ void CheckCoherency() {
 }
 
 void CheckEarlySubmission() {
+  {
+    Tracker budget;
+    budget.draws_since_submission_ = 16;
+    budget.submission_gpu_ns_per_unit_ = 100000;
+    cvars::vulkan_submission_gpu_budget_ms = 1;
+    cvars::log_gpu_frame_time_breakdown = true;
+    budget.MaybeSubmitAfterDraw(0);
+    assert(budget.submit_attempts == 0);
+    budget.frame_timestamp_mapping_ = true;
+    budget.MaybeSubmitAfterDraw(0);
+    assert(budget.submit_attempts == 1);
+    assert(budget.memexport_early_submissions_in_frame_ == 0);
+    cvars::vulkan_submission_gpu_budget_ms = 0;
+    cvars::log_gpu_frame_time_breakdown = false;
+  }
   Tracker tracker;
   tracker.draws_since_submission_ = 32;
   tracker.memexport_readbacks_in_submission_ = true;
