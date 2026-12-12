@@ -268,13 +268,13 @@ DEFINE_int32(
 DEFINE_bool(
     vulkan_army_tdc_selective_resolve_readback, false,
     "Army TDC: copy the RGBA32F lighting input and small resolve surfaces "
-    "(up to 16 KiB) to guest RAM. Large GPU-only resolves stay resident on "
-    "the GPU. This does not change shader memory exports.",
+    "(up to 16 KiB) to guest RAM. Also track CPU reads of compact "
+    "surfaces up to 256 KiB when UMA read watches are enabled.",
     "Vulkan");
 
 DEFINE_bool(
     vulkan_sanitize_host_7e3_exports, false,
-    "Prevent non-finite 7e3 fragment exports from entering host blending.",
+    "Sanitize 7e3 fragment exports and emulate fixed-point alpha on host targets.",
     "Vulkan");
 
 DEFINE_bool(
@@ -5958,6 +5958,18 @@ bool VulkanCommandProcessor::TryAwaitMemexportReadbacksForRange(
     return true;
   }
 
+  if (cvars::vulkan_army_tdc_direct_delta) {
+    const uint32_t status = register_file_->values[XE_GPU_REG_COHER_STATUS_HOST];
+    if (!army_window_.first_size) {
+      army_window_.first_status = status;
+      army_window_.first_size = size;
+    }
+    // Record VC/TC-only requests separately. An overlap is still a wait,
+    // pending confirmation of the actual guest synchronization protocol.
+    if ((status & 0x03000000u) && !(status & ~0x83000000u)) {
+      ++army_window_.cache_only;
+    }
+  }
   // All pending exports must retire together because their post-draw bytes
   // are read from live shared memory. Only leave the open submission unqueued
   // if no later submitted GPU work can overwrite those bytes.
@@ -7745,6 +7757,7 @@ void VulkanCommandProcessor::MaybeSubmitAfterDraw(uint32_t submission_draws) {
       !scratch_buffer_used_ && CanEndSubmissionImmediately()) {
     if (EndSubmission(false) && early_memexport_submission) {
       ++memexport_early_submissions_in_frame_;
+      ++army_window_.early;
       ++vk_frame_sync_stats_.memexport_early_submissions;
     }
   }
@@ -8091,6 +8104,7 @@ bool VulkanCommandProcessor::IssueCopy() {
 
   ReadbackResolveMode readback_mode = GetReadbackResolveMode();
   bool sync_exposure_readback = false;
+  bool compact_readback = false;
   if (readback_mode == ReadbackResolveMode::kUma && written_length &&
       (cvars::vulkan_army_tdc_selective_resolve_readback ||
        cvars::vulkan_army_tdc_sync_exposure_readback)) {
@@ -8104,9 +8118,24 @@ bool VulkanCommandProcessor::IssueCopy() {
     if (cvars::vulkan_army_tdc_selective_resolve_readback &&
         format != xenos::TextureFormat::k_32_32_32_32_FLOAT &&
         surface_bits > 16 * 1024 * 8) {
-      ++vk_frame_sync_stats_.rb_uma_filtered;
-      PopDebugMarker();
-      return true;
+      // 107 discarded every such resolve before consulting the read watch.
+      // Keep the old fast exit until the CPU actually accesses a page.
+      if (ArmyWatchCompactResolve(surface_bits, written_length, is_scaled,
+                                  shared_memory_->IsHostMapped(),
+                                  cvars::readback_resolve_uma_read_watch) &&
+          IsResolveDestinationResident(written_address, written_length)) {
+        ++army_window_.compact;
+        const uint64_t key =
+            MakeReadbackResolveKey(written_address, written_length);
+        TryArmResolveReadWatch(key, written_address, written_length);
+        compact_readback = AnyResolvePageRead(written_address, written_length);
+        if (compact_readback) ++army_window_.cpu_seen;
+      }
+      if (!compact_readback) {
+        ++vk_frame_sync_stats_.rb_uma_filtered;
+        PopDebugMarker();
+        return true;
+      }
     }
     sync_exposure_readback =
         cvars::vulkan_army_tdc_sync_exposure_readback &&
@@ -8161,7 +8190,8 @@ bool VulkanCommandProcessor::IssueCopy() {
       auto& last_write = uma_readback_last_write_[resolve_key];
       // readback_resolve_uma_read_watch: a range seeded before is copied
       // again only once the CPU has read it.
-      if (!sync_exposure_readback && cvars::readback_resolve_uma_read_watch &&
+      if (!compact_readback && !sync_exposure_readback &&
+          cvars::readback_resolve_uma_read_watch &&
           written_length >=
               uint32_t(std::max(
                   cvars::readback_resolve_uma_read_watch_min_kb, 0)) *
@@ -8219,6 +8249,10 @@ bool VulkanCommandProcessor::IssueCopy() {
         if (shared_memory_->ReadHostMapped(
                 written_address, written_length,
                 memory_->TranslatePhysical(written_address))) {
+          if (compact_readback) {
+            ++army_window_.compact_copies;
+            army_window_.compact_bytes += written_length;
+          }
           shared_memory_->NoteGuestCopy(
               written_address, written_length,
               SharedMemory::GuestCopySource::kResolveReadback);
@@ -10075,6 +10109,7 @@ bool VulkanCommandProcessor::EndSubmission(bool is_swap) {
     }
 
     submission_open_ = false;
+    ++army_window_.submissions;
     SubmissionWork submission_work = submission_work_;
     submission_work.draws = draws_since_submission_;
     submission_work_ = SubmissionWork();
@@ -10141,6 +10176,13 @@ bool VulkanCommandProcessor::EndSubmission(bool is_swap) {
              zpd_stats_.logical_begun, zpd_stats_.failed,
              bool(GetVulkanDevice()->properties().imageViewFormatSwizzle),
              render_target_cache_->GetPath() == RenderTargetCache::Path::kPixelShaderInterlock);
+      XELOGI("ArmyPath frame={} submits={} early={} compact={} cpu_seen={} "
+             "copies={} bytes={} hdr0={} alpha2={} coher={:08X} size={} "
+             "cache_only={} zpd_reuse={} zpd_exhausted={}",
+             frame_current_, w.submissions, w.early, w.compact, w.cpu_seen,
+             w.compact_copies, w.compact_bytes, w.hdr_writes, w.alpha_packs,
+             w.first_status, w.first_size, w.cache_only,
+             zpd_stats_.same_slot_reuse, zpd_stats_.pool_exhausted);
       army_window_ = {};
     }
     army_frame_ = {};
@@ -10821,6 +10863,14 @@ void VulkanCommandProcessor::UpdateSystemConstantValues(
       if (xenos::GetStorageColorFormat(color_infos[i].color_format) ==
           xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT) {
         flags |= SpirvShaderTranslator::kSysFlag_SanitizeColor0Float7e3 << i;
+        if (i == 0 && (normalized_color_mask & 0xF)) {
+          ++army_window_.hdr_writes;
+          if (ArmyReplaceAlpha(normalized_color_mask,
+                               regs.values[XE_GPU_REG_RB_BLENDCONTROL0])) {
+            flags |= SpirvShaderTranslator::kSysFlag_PackColor0Alpha2;
+            ++army_window_.alpha_packs;
+          }
+        }
       }
     }
   }

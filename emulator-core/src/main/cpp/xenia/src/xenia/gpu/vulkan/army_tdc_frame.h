@@ -41,7 +41,28 @@ inline uint32_t PublishExportDelta(volatile uint8_t* guest,
   return changed;
 }
 
+// The visibility/lighting CPU inputs need not all be tiny float targets.
+// Observe compact, complete surfaces only. A tiled span can exceed the
+// logical area, but a strip of a larger surface must never qualify.
+constexpr bool ArmyWatchCompactResolve(uint64_t bits, uint32_t span,
+                                       bool scaled, bool mapped,
+                                       bool read_watch) {
+  constexpr uint32_t limit = 256u * 1024u;
+  return !scaled && mapped && read_watch && bits > 16u * 1024u * 8u &&
+         bits <= limit * 8u && span <= limit && uint64_t(span) * 8 >= bits;
+}
+
+constexpr bool ArmyReplaceAlpha(uint32_t write_mask, uint32_t blend) {
+  // RB_BLENDCONTROL: ONE / ADD / ZERO for both RGB and alpha. Ignore
+  // reserved bits. A blended source must keep its continuous alpha.
+  return (write_mask & 8) && (blend & 0x1FFF1FFFu) == 0x00010001u;
+}
+
 struct ArmyTdcWindow {
+  uint32_t submissions = 0, early = 0, compact = 0, cpu_seen = 0;
+  uint32_t compact_copies = 0, hdr_writes = 0, alpha_packs = 0;
+  uint32_t first_status = 0, first_size = 0, cache_only = 0;
+  uint64_t compact_bytes = 0;
   uint64_t wait_ns = 0, export_wait_ns = 0, waits = 0;
   uint64_t read_bytes = 0, direct_bytes = 0, changed_bytes = 0;
   uint64_t invalid_ranges = 0, open_exports = 0, older_exports = 0;

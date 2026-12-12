@@ -22,6 +22,7 @@ SOURCE = r"""
 #include <iterator>
 #include <random>
 #include "../base/zephyr_edge30_policy.h"
+#include "vulkan/army_tdc_frame.h"
 
 struct SharedMemory {
   static constexpr uint32_t kBufferSize = 512u * 1024 * 1024;
@@ -44,7 +45,9 @@ struct xe_gpu_vertex_fetch_t {
   uint32_t size = 0;
 };
 }
+constexpr unsigned XE_GPU_REG_COHER_STATUS_HOST = 0;
 struct RegisterFile {
+  uint32_t values[1]{};
   xenos::xe_gpu_vertex_fetch_t GetVertexFetch(uint32_t) const { return {}; }
 };
 namespace xe {
@@ -68,9 +71,9 @@ bool vulkan_memexport_early_submit = false;
 constexpr int VK_NULL_HANDLE = 0;
 
 struct Tracker {
-  struct {
-    uint64_t invalid_ranges = 0, open_exports = 0, older_exports = 0;
-  } army_window_;
+  xe::gpu::vulkan::ArmyTdcWindow army_window_;
+  RegisterFile regs;
+  RegisterFile* register_file_ = &regs;
   SharedMemory memory;
   SharedMemory* shared_memory_ = &memory;
   struct PendingMemexportReadback {
@@ -216,13 +219,20 @@ void CheckCoherency() {
     tracker.vk_frame_sync_stats_.memexport_range_fallbacks = 0;
 
     prepare(8);
+    tracker.army_window_ = {};
+    tracker.regs.values[0] = 0x83000000;
     tracker.AwaitMemexportForCoherency(page, 4);
     assert(tracker.full_waits == 1);
+    assert(tracker.army_window_.first_size == 4 &&
+           tracker.army_window_.first_status == 0x83000000 &&
+           tracker.army_window_.cache_only == 1);
+    tracker.regs.values[0] = 0x83000200;
     prepare(6);
     tracker.AwaitMemexportForCoherency(page, 4);
     // Submission 6 exported, 7 is already queued and 8 still recording.
     // Retire 7, never read live output at 6 or force a split of 8.
     assert(tracker.full_waits == 1 && tracker.waited_submission == 7);
+    assert(tracker.army_window_.cache_only == 1);
     assert(!tracker.memexport_readbacks_pending_ && tracker.submission_open_);
     prepare(7);
     tracker.submission_open_ = false;

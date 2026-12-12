@@ -78,6 +78,27 @@ int main() {
      assert(guest == expected && reference == expected && fast == count);
    }
  }
+ using xe::gpu::vulkan::ArmyReplaceAlpha;
+ using xe::gpu::vulkan::ArmyWatchCompactResolve;
+ // No RGB-only draws, or blends using the unrounded alpha as a factor.
+ for (unsigned mask = 0; mask < 256; ++mask) {
+   assert(ArmyReplaceAlpha(mask, 0x00010001) == bool(mask & 8));
+   assert(ArmyReplaceAlpha(mask, 0xE001E001) == bool(mask & 8));
+   for (unsigned bit = 0; bit < 32; ++bit) {
+     if ((bit % 16) < 13)
+       assert(!ArmyReplaceAlpha(mask, 0x00010001 ^ (1u << bit)));
+   }
+ }
+ constexpr unsigned cap = 256 * 1024;
+ for (unsigned n : {0u, 16384u, 16385u, 65536u, 225280u, cap, cap+1}) {
+   for (unsigned flags = 0; flags < 8; ++flags) {
+     assert(ArmyWatchCompactResolve(n*8, n, flags&1, flags&2, flags&4)
+         == (n > 16384 && n <= cap && flags == 6));
+   }
+ }
+ assert(!ArmyWatchCompactResolve(65536*8, 16384, false, true, true));
+ assert(!ArmyWatchCompactResolve(65536*8, cap+1, false, true, true));
+ assert(!ArmyWatchCompactResolve(UINT64_MAX, cap, false, true, true));
  ArmyTdcFrame frame;
  constexpr uint32_t mask = 0x1D9D2000, bytes = ArmyTdcFrame::kMaskBytes;
  assert(bytes == 225280 && !frame.Consume(mask, bytes));
@@ -102,7 +123,7 @@ int main() {
  Var<bool> accurate_resolve, destination_packing, integer_fetch, frame_timing, pass_timing;
  Var<bool> selective_readback, neutralize_ssao, unorm8_precision, sanitize_hdr, range_coherency;
  Var<bool> early_submit, callsites, selective_refresh, float_filter, direct_delta;
- Var<int64_t> slow_submission, drain_window;
+ Var<int64_t> slow_submission, drain_window, drain_draws;
  Var<std::string> resolve, visibility;
  std::unordered_map<std::string, cvar::IConfigVar*> variables{{"clear_memory_page_state", &refresh}};
  cvar::ConfigVars = &variables;
@@ -131,6 +152,7 @@ int main() {
                    {"log_gpu_frame_time_breakdown_passes", &pass_timing},
                    {"vulkan_log_slow_submission_ms", &slow_submission},
                    {"vulkan_drained_submission_window", &drain_window},
+                   {"vulkan_drained_submission_draws", &drain_draws},
                    {"vulkan_frame_sync_callsite_stats", &callsites}});
  for (uint32_t title : {0x454107F8u, 0x454108D8u, 0x41560815u, 0x4D5309C9u}) {
    xe::game_quirks::Apply(title);
@@ -142,13 +164,14 @@ int main() {
           range_coherency.writes == 0 && early_submit.writes == 0);
    assert(accurate_resolve.writes == 0 && destination_packing.writes == 0 &&
           integer_fetch.writes == 0 && frame_timing.writes == 0 && pass_timing.writes == 0 &&
-          slow_submission.writes == 0 && drain_window.writes == 0 && callsites.writes == 0);
+          slow_submission.writes == 0 && drain_window.writes == 0 && drain_draws.writes == 0 && callsites.writes == 0);
  }
- assert(xe::game_quirks::Apply(0x454109AB) == 21);
+ assert(xe::game_quirks::Apply(0x454109AB) == 22);
  assert(!selective_refresh.writes && direct_delta.writes == 1 && direct_delta.current);
  assert(!float_filter.writes);
  assert(visibility.current == "fast");
- assert(drain_window.writes == 1 && drain_window.current == 1);
+ assert(drain_window.writes == 1 && drain_window.current == 16);
+ assert(drain_draws.writes == 1 && drain_draws.current == 192);
  assert(callsites.writes == 1 && !callsites.current);
  assert(sanitize_hdr.writes == 1 && sanitize_hdr.current);
  assert(range_coherency.writes == 1 && range_coherency.current);

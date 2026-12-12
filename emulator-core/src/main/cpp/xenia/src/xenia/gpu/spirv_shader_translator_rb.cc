@@ -1512,8 +1512,7 @@ void SpirvShaderTranslator::CompleteFragmentShaderInMain() {
               sanitize, spv::SelectionControlDontFlattenMask, *builder_);
 
           // Classify by IEEE bits so fast-math assumptions about NaNs and
-          // infinities cannot fold the test away. Leave finite values intact:
-          // clamping them here would change host blend factors and sources.
+          // infinities cannot fold the test away. Preserve finite HDR RGB.
           id_vector_temp_.assign(4, builder_->makeUintConstant(0x7F800000u));
           const spv::Id exponent_mask =
               builder_->makeCompositeConstant(type_uint4_, id_vector_temp_);
@@ -1537,8 +1536,40 @@ void SpirvShaderTranslator::CompleteFragmentShaderInMain() {
           const spv::Id sanitized = builder_->createTriOp(
               spv::OpSelect, type_float4_, non_finite, finite_replacement,
               color);
+          // Host RGBA16F has no fixed-point alpha clamp. Xenos 7e3 uses
+          // UNORM2 alpha: clamp before host blending, but round only when
+          // RT0 replaces its destination and no blend uses the source.
+          spv::Id alpha = builder_->createTriBuiltinCall(
+              type_float_, ext_inst_glsl_std_450_, GLSLstd450FClamp,
+              builder_->createCompositeExtract(sanitized, type_float_, 3),
+              const_float_0_, const_float_1_);
+          if (color_target_index == 0) {
+            const spv::Id pack = builder_->createBinOp(
+                spv::OpINotEqual, type_bool_,
+                builder_->createBinOp(
+                    spv::OpBitwiseAnd, type_uint_, main_system_constant_flags_,
+                    builder_->makeUintConstant(kSysFlag_PackColor0Alpha2)),
+                const_uint_0_);
+            // Match FSI_ClampAndPackColor, including half-way cases.
+            const spv::Id scaled = builder_->createNoContractionBinOp(
+                spv::OpFMul, type_float_, alpha,
+                builder_->makeFloatConstant(3.0f));
+            const spv::Id rounded = builder_->createUnaryOp(
+                spv::OpConvertFToU, type_uint_,
+                builder_->createNoContractionBinOp(
+                    spv::OpFAdd, type_float_, scaled,
+                    builder_->makeFloatConstant(0.5f)));
+            const spv::Id unpacked = builder_->createBinOp(
+                spv::OpFMul, type_float_,
+                builder_->createUnaryOp(spv::OpConvertUToF, type_float_, rounded),
+                builder_->makeFloatConstant(1.0f / 3.0f));
+            alpha = builder_->createTriOp(spv::OpSelect, type_float_, pack,
+                                           unpacked, alpha);
+          }
+          const spv::Id fixed_color =
+              builder_->createCompositeInsert(alpha, sanitized, type_float4_, 3);
           if_sanitize.makeEndIf();
-          color = if_sanitize.createMergePhi(sanitized, color);
+          color = if_sanitize.createMergePhi(fixed_color, color);
         }
         builder_->createStore(color, out_color);
       }

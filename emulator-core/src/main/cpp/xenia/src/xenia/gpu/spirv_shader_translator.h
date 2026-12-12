@@ -190,7 +190,8 @@ class SpirvShaderTranslator : public ShaderTranslator {
 
     // Four consecutive bits, one for each host 7e3 color attachment.
     kSysFlag_SanitizeColor0Float7e3_Shift,
-    kSysFlag_Count = kSysFlag_SanitizeColor0Float7e3_Shift + 4,
+    kSysFlag_PackColor0Alpha2_Shift = kSysFlag_SanitizeColor0Float7e3_Shift + 4,
+    kSysFlag_Count,
 
     // For HostVertexShaderType kVertex, if fullDrawIndexUint32 is not
     // supported (ignored otherwise), whether to fetch the index manually
@@ -231,6 +232,7 @@ class SpirvShaderTranslator : public ShaderTranslator {
         1u << kSysFlag_FSIDepthStencilEarlyWrite_Shift,
     kSysFlag_SanitizeColor0Float7e3 =
         1u << kSysFlag_SanitizeColor0Float7e3_Shift,
+    kSysFlag_PackColor0Alpha2 = 1u << kSysFlag_PackColor0Alpha2_Shift,
   };
   static_assert(kSysFlag_Count <= 32, "Too many flags in the system constants");
 
