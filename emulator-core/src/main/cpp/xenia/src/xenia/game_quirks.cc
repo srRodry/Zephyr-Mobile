@@ -45,6 +45,10 @@ static const Quirk kQuirks[] = {
      "refresh uploaded page state for Army of Two rendering corruption"},
     // The Devil's Cartel consumes shader export data on the guest CPU.
     // Use the existing host-mapped readback path if direct import is unavailable.
+    {0x454109AB, "vulkan_army_tdc_refresh_exports", true,
+     "refresh CPU-uploaded pages after Army TDC export frames"},
+    {0x454109AB, "vulkan_filter_float_constants", false,
+     "use baseline float constant invalidation for Army TDC geometry"},
     {0x454109AB, "memexport_enable", true,
      "make shader exports visible to the Army TDC guest CPU"},
     {0x454109AB, "readback_resolve", "uma",

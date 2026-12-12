@@ -34,6 +34,7 @@
 #include "xenia/gpu/gpu_flags.h"
 #include "xenia/gpu/registers.h"
 #include "xenia/gpu/spirv_shader_translator.h"
+#include "xenia/gpu/vulkan/army_tdc_frame.h"
 #include "xenia/gpu/vulkan/deferred_command_buffer.h"
 #include "xenia/gpu/vulkan/vulkan_graphics_system.h"
 #include "xenia/gpu/vulkan/vulkan_pipeline_cache.h"
@@ -1635,7 +1636,7 @@ class VulkanCommandProcessor final : public CommandProcessor {
   // memexport_readback_deferred: the exports not read back yet, in draw order,
   // with their submission and where their snapshot is in the snapshot buffer
   // (filled from 0 by the exports since it was last empty).
-  uint32_t army_tdc_ssao_address_ = UINT32_MAX;
+  ArmyTdcFrame army_frame_;
   bool army_tdc_ssao_logged_ = false;
 
   struct PendingMemexportReadback {

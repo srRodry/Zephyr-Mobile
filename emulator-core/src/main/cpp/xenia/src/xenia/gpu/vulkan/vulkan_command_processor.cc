@@ -278,6 +278,11 @@ DEFINE_bool(
     "Vulkan");
 
 DEFINE_bool(
+    vulkan_army_tdc_refresh_exports, false,
+    "Refresh CPU uploads after frames with shader exports, preserving GPU pages.",
+    "Vulkan");
+
+DEFINE_bool(
     vulkan_army_tdc_neutralize_ssao, false,
     "Replace Army TDC's aliased 640x352 SSAO mask with neutral occlusion. "
     "The rest of the lighting pipeline stays enabled.",
@@ -2346,7 +2351,7 @@ bool VulkanCommandProcessor::SetupContext() {
 }
 
 void VulkanCommandProcessor::ShutdownContext() {
-  army_tdc_ssao_address_ = UINT32_MAX;
+  army_frame_ = {};
   army_tdc_ssao_logged_ = false;
   AwaitAllQueueOperationsCompletion();
 
@@ -7177,6 +7182,13 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
                 static_cast<uint32_t>(vfetch_constant.type));
             return false;
         }
+        // Identical consecutive reads use the same upload and barrier range.
+        if (cvars::vulkan_army_tdc_refresh_exports && vfetch_current_queued &&
+            vfetch_addresses[vfetch_current_queued - 1] == vfetch_constant.address &&
+            vfetch_sizes[vfetch_current_queued - 1] == vfetch_constant.size) {
+          ++army_frame_.duplicate_fetches;
+          continue;
+        }
         vfetch_addresses[vfetch_current_queued] = vfetch_constant.address;
         vfetch_sizes[vfetch_current_queued++] = vfetch_constant.size;
       }
@@ -7596,6 +7608,14 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
                      index_buffer_info);
   }
 
+  if (!memexport_ranges_.empty()) {
+    army_frame_.exported = true;
+    if (army_frame_.mask != UINT32_MAX) {
+      for (const auto& range : memexport_ranges_) {
+        army_frame_.Consume(range.base_address_dwords << 2, range.size_bytes);
+      }
+    }
+  }
   if (route_to_host && !memexport_ranges_.empty()) {
     // Producer draw: output landed in host_buffer_ (guest RAM), already CPU
     // coherent, so no readback. Just record the written pages. Consumers then
@@ -7933,6 +7953,8 @@ void VulkanCommandProcessor::NeutralizeArmyTdcSsao(uint32_t address,
   constexpr uint32_t kWidth = 640;
   constexpr uint32_t kHeight = 352;
   constexpr uint32_t kBytes = kWidth * kHeight;
+  static_assert(kBytes == ArmyTdcFrame::kMaskBytes);
+  const bool paired = army_frame_.Consume(address, length);
   if (resolve.IsCopyingDepth() || resolve.copy_dest_info.copy_dest_array ||
       resolve.copy_dest_x0 || resolve.copy_dest_y0 ||
       pitch.copy_dest_height != kHeight ||
@@ -7944,12 +7966,15 @@ void VulkanCommandProcessor::NeutralizeArmyTdcSsao(uint32_t address,
   const uint32_t width = resolve.coordinate_info.width_div_8 * 8;
   if (format == xenos::TextureFormat::k_8 && width == kWidth &&
       pitch.copy_dest_pitch == kWidth) {
-    army_tdc_ssao_address_ = address;
+    if (length == kBytes) army_frame_.mask = address;
     return;
   }
   if (format != xenos::TextureFormat::k_8_8_8_8 || width != kWidth / 4 ||
-      pitch.copy_dest_pitch != kWidth / 4 || length != kBytes ||
-      address != army_tdc_ssao_address_) {
+      pitch.copy_dest_pitch != kWidth / 4 || length != kBytes) {
+    return;
+  }
+  if (!paired) {
+    ++army_frame_.rejected;
     return;
   }
   EndRenderPass();
@@ -7961,6 +7986,7 @@ void VulkanCommandProcessor::NeutralizeArmyTdcSsao(uint32_t address,
   // A promoted image might already contain the unmodified resolve. Invalidate
   // it so the next texture fetch reads the replacement from shared memory.
   texture_cache_->MarkRangeAsResolved(address, length, false);
+  ++army_frame_.fills;
   if (!army_tdc_ssao_logged_) {
     army_tdc_ssao_logged_ = true;
     XELOGI("Army TDC: neutral SSAO applied at 0x{:08X} ({} bytes)",
@@ -8034,13 +8060,15 @@ bool VulkanCommandProcessor::IssueCopy() {
     ++resolve_ts_count_;
   }
   if (!resolve_succeeded) {
+    army_frame_.mask = UINT32_MAX;
     if (debug_markers_enabled_) {
       PopDebugMarker();
     }
     return false;
   }
-  if (cvars::vulkan_army_tdc_neutralize_ssao && written_length &&
-      !is_scaled) {
+  if (is_scaled && army_frame_.mask != UINT32_MAX) {
+    army_frame_.Consume(written_address, written_length);
+  } else if (!is_scaled && cvars::vulkan_army_tdc_neutralize_ssao && written_length) {
     NeutralizeArmyTdcSsao(written_address, written_length);
   }
   ++submission_in_progress_.resolve_count;
@@ -10073,9 +10101,24 @@ bool VulkanCommandProcessor::EndSubmission(bool is_swap) {
   }
 
   if (is_closing_frame) {
-    if (cvars::clear_memory_page_state) {
-      shared_memory_->SetSystemPageBlocksValidWithGpuDataWritten();
+    const bool refresh = army_frame_.Refresh(cvars::clear_memory_page_state,
+                                             cvars::vulkan_army_tdc_refresh_exports);
+    if (refresh) shared_memory_->SetSystemPageBlocksValidWithGpuDataWritten();
+    if ((cvars::vulkan_army_tdc_refresh_exports ||
+         cvars::vulkan_army_tdc_neutralize_ssao) &&
+        (frame_current_ == 1 || frame_current_ % 120 == 0)) {
+      const auto& stats = vk_frame_sync_stats_;
+      XELOGI("ArmyFrame frame={} exports={} refresh={} filter={} ao={} "
+             "unpaired={} duplicate_fetches={} pending={} totals_draws={} "
+             "resolves={} wait_us={} range_skips={} range_waits={} fallbacks={}",
+             frame_current_, army_frame_.exported, refresh,
+             cvars::vulkan_filter_float_constants, army_frame_.fills,
+             army_frame_.rejected, army_frame_.duplicate_fetches,
+             pending_memexport_readbacks_.size(), stats.draws, stats.resolves,
+             stats.await_ns / 1000, stats.memexport_range_skips,
+             stats.memexport_range_waits, stats.memexport_range_fallbacks);
     }
+    army_frame_ = {};
 
     frame_open_ = false;
     // Submission already closed now, so minus 1.
