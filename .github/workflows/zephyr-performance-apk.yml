@@ -5,7 +5,7 @@ name: Zephyr performance beta APK
 
 on:
   push:
-    branches: [perf/edge30-beta1, integration/zephyr-beta2, research/optimization-round3, research/edge30-diagnostics-audit-20261117, research/native-recomp-semantics-20261118, research/army-tdc-native-hotpath-20261118, research/edge30-performance-swarm-20261119, research/edge30-design-army-preview, research/xenolith-refinements]
+    branches: [research/zephyr-dashboard-perf, perf/edge30-beta1, integration/zephyr-beta2, research/optimization-round3, research/edge30-diagnostics-audit-20261117, research/native-recomp-semantics-20261118, research/army-tdc-native-hotpath-20261118, research/edge30-performance-swarm-20261119, research/edge30-design-army-preview, research/xenolith-refinements]
     paths-ignore:
       - '**.md'
       - 'docs/**'
@@ -71,7 +71,7 @@ jobs:
     - name: Build settings
       id: cfg
       env:
-        RESEARCH_ARM: ${{ github.ref_name == 'research/xenolith-refinements' && 'xenolith-refinements' || github.ref_name == 'research/edge30-design-army-preview' && 'edge30-design-army' || github.ref_name == 'research/edge30-performance-swarm-20261119' && 'edge30-swarm' || github.ref_name == 'research/army-tdc-native-hotpath-20261118' && 'beta18-army-tdc' || github.ref_name == 'research/native-recomp-semantics-20261118' && 'beta17-ppc-native' || github.ref_name == 'research/edge30-diagnostics-audit-20261117' && 'beta16-edge30' || github.ref_name == 'research/optimization-round3' && 'beta15-chrome' || github.ref_name == 'integration/zephyr-beta2' && 'beta2' || 'beta1' }}
+        RESEARCH_ARM: ${{ github.ref_name == 'research/zephyr-dashboard-perf' && 'dashboard' || github.ref_name == 'research/xenolith-refinements' && 'xenolith-refinements' || github.ref_name == 'research/edge30-design-army-preview' && 'edge30-design-army' || github.ref_name == 'research/edge30-performance-swarm-20261119' && 'edge30-swarm' || github.ref_name == 'research/army-tdc-native-hotpath-20261118' && 'beta18-army-tdc' || github.ref_name == 'research/native-recomp-semantics-20261118' && 'beta17-ppc-native' || github.ref_name == 'research/edge30-diagnostics-audit-20261117' && 'beta16-edge30' || github.ref_name == 'research/optimization-round3' && 'beta15-chrome' || github.ref_name == 'integration/zephyr-beta2' && 'beta2' || 'beta1' }}
       run: |
         git config --global --add safe.directory "$GITHUB_WORKSPACE"
         sha=$(git rev-parse --short=8 HEAD)
@@ -79,7 +79,7 @@ jobs:
         name="Zephyr-Performance_${RESEARCH_ARM}_$sha"
         package=xendroid.compose.zephyr.research
         package_args="-PzephyrEdge30Ultra -PxendroidReleaseIdSuffix=.zephyr.research -PxendroidUpdateRepo=srRodry/Zephyr-Mobile"
-        if [[ "$GITHUB_REF_NAME" != research/xenolith-refinements ]] && { [[ "$GITHUB_EVENT_NAME" != push ]] || ! jq -e '.head_commit.message | contains("[zephyr-stable]")' "$GITHUB_EVENT_PATH" >/dev/null; }; then
+        if [[ "$GITHUB_REF_NAME" != research/xenolith-refinements && "$GITHUB_REF_NAME" != research/zephyr-dashboard-perf ]] && { [[ "$GITHUB_EVENT_NAME" != push ]] || ! jq -e '.head_commit.message | contains("[zephyr-stable]")' "$GITHUB_EVENT_PATH" >/dev/null; }; then
           package_args+=" -PxendroidReleaseDebuggable"
         fi
         {
@@ -339,6 +339,10 @@ jobs:
           echo "::error::Unexpected APK package: $actual_package (expected $EXPECTED_PACKAGE)"
           exit 1
         fi
+        actual_version=$("$ANDROID_SDK_ROOT/build-tools/$BUILD_TOOLS_VERSION/aapt2" dump badging "$APK" | sed -n "s/^package: .*versionCode='\([0-9]*\)'.*/\1/p")
+        test "$actual_version" = "$((100000 + GITHUB_RUN_NUMBER))"
+        echo "Verified versionCode=$actual_version"
+        sha256sum "$APK"
         echo "Verified APK package: $actual_package" >> "$GITHUB_STEP_SUMMARY"
 
     - name: Record research build identity
@@ -425,7 +429,7 @@ jobs:
         retention-days: 90
 
     - name: Publish signed Zephyr release
-      if: ${{ (github.ref_name != 'research/edge30-performance-swarm-20261119' && github.ref_name != 'research/edge30-design-army-preview') || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[zephyr-research-feed]') || contains(github.event.head_commit.message, '[zephyr-stable]'))) }}
+      if: ${{ github.ref_name != 'research/zephyr-dashboard-perf' && ((github.ref_name != 'research/edge30-performance-swarm-20261119' && github.ref_name != 'research/edge30-design-army-preview') || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[zephyr-research-feed]') || contains(github.event.head_commit.message, '[zephyr-stable]')))) }}
       uses: actions/github-script@v7
       env:
         APK: ${{ steps.sign_candidate.outputs.apk }}
