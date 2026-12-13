@@ -11,6 +11,13 @@ inline uint32_t PublishExportDelta(volatile uint8_t* guest,
   uint32_t changed = 0;
   uint32_t offset = 0;
   while (size - offset >= 8) {
+    // Skip four adjacent unchanged cache lines at once in sparse pools.
+    // A mismatch falls back to the existing 64-byte and 8-byte comparisons.
+    if (sparse && !(offset & 255) && size - offset >= 256 &&
+        std::memcmp(before + offset, after + offset, 256) == 0) {
+      offset += 256;
+      continue;
+    }
     // Skip equal cache lines in sparse pools. For non-TDC runs retain
     // the original 8-byte comparisons and byte-wise publication.
     if (sparse && !(offset & 63) && size - offset >= 64 &&
@@ -86,6 +93,16 @@ constexpr bool ArmyUsesSourceAlpha(uint32_t mask, uint32_t blend) {
 constexpr uint32_t ArmyEffectsMode(int32_t value) {
   return value >= 0 && value <= 7 ? uint32_t(value) : 0u;
 }
+// Only the first deferred export may use the shorter batch threshold.
+constexpr uint32_t ArmyEarlySubmitDraws(int32_t configured, bool first) {
+  return first && configured >= 1 && configured <= 32
+             ? uint32_t(configured) : 32u;
+}
+static_assert(ArmyEarlySubmitDraws(8, true) == 8);
+static_assert(ArmyEarlySubmitDraws(8, false) == 32);
+static_assert(ArmyEarlySubmitDraws(0, true) == 32);
+static_assert(ArmyEarlySubmitDraws(33, true) == 32);
+
 constexpr bool ArmyAlphaPackEnabled(uint32_t mode) {
   return !(mode & 4u);
 }
@@ -121,6 +138,8 @@ struct ArmyTdcWindow {
   uint64_t compact_bytes = 0;
   uint64_t wait_ns = 0, export_wait_ns = 0, waits = 0;
   uint64_t publish_delta_ns = 0;
+  uint64_t first_wait_draws = 0, first_wait_lag = 0;
+  uint32_t first_wait_count = 0, first_early = 0;
   uint64_t read_bytes = 0, direct_bytes = 0, changed_bytes = 0;
   uint64_t invalid_ranges = 0, open_exports = 0, older_exports = 0;
 };
