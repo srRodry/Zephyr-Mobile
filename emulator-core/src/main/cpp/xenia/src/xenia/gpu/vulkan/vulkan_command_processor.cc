@@ -3879,13 +3879,14 @@ void VulkanCommandProcessor::IssueSwap(uint32_t frontbuffer_ptr,
   // quirks and the underlying title configuration untouched.
   const int32_t effects =
       LiveOptionValue(LiveOption::kArmyEffects).load(std::memory_order_relaxed);
-  const uint32_t mode = effects >= 0 && effects <= 3 ? uint32_t(effects) : 0;
+  const uint32_t mode = ArmyEffectsMode(effects);
   if (mode != army_effects_mode_) {
     army_effects_mode_ = mode;
     ++army_window_.mode_changes;
-    XELOGI("ArmyEffects frame={} mode={} hdr={} neutral_ao={}", frame_current_,
+    XELOGI("ArmyEffects frame={} mode={} hdr={} neutral_ao={} alpha_pack={}", frame_current_,
            mode, cvars::vulkan_sanitize_host_7e3_exports && !(mode & 1),
-           cvars::vulkan_army_tdc_neutralize_ssao && !(mode & 2));
+           cvars::vulkan_army_tdc_neutralize_ssao && !(mode & 2),
+           cvars::vulkan_sanitize_host_7e3_exports && ArmyAlphaPackEnabled(mode));
   }
   PollFrameDump();
   ReassertGpuPowerControlIfDue();
@@ -5926,8 +5927,11 @@ bool VulkanCommandProcessor::StoreMemexportChanges(uint32_t address,
   }
   volatile uint8_t* guest =
       static_cast<volatile uint8_t*>(memory_->TranslatePhysical(address));
+  const bool measure_delta = cvars::vulkan_army_tdc_direct_delta;
+  const uint64_t delta_begin = measure_delta ? FrameStatsNow() : 0;
   const uint32_t changed = PublishExportDelta(
-      guest, before, after, size, cvars::vulkan_army_tdc_direct_delta);
+      guest, before, after, size, measure_delta);
+  if (measure_delta) army_window_.publish_delta_ns += FrameStatsNow() - delta_begin;
   army_window_.read_bytes += size;
   army_window_.changed_bytes += changed;
   if (changed) {
@@ -10216,11 +10220,12 @@ bool VulkanCommandProcessor::EndSubmission(bool is_swap) {
              w.first_status, w.first_size, w.cache_only,
              zpd_stats_.same_slot_reuse, zpd_stats_.pool_exhausted);
       XELOGI("ArmyStages frame={} export_us={},{},{},{},{} stalled={} "
-             "watch_hits={} hdr_replace={} blend_alpha={} mode={} switches={}",
+             "watch_hits={} hdr_replace={} blend_alpha={} mode={} switches={} delta_us={}",
              frame_current_, w.wait_slot_ns[0] / 1000, w.wait_slot_ns[1] / 1000,
              w.wait_slot_ns[2] / 1000, w.wait_slot_ns[3] / 1000,
              w.wait_slot_ns[4] / 1000, w.restarts, w.watch_hits,
-             w.hdr_replaces, w.blend_alpha, army_effects_mode_, w.mode_changes);
+             w.hdr_replaces, w.blend_alpha, army_effects_mode_, w.mode_changes,
+             w.publish_delta_ns / 1000);
       army_window_ = {};
     }
     army_frame_ = {};
@@ -10909,7 +10914,8 @@ void VulkanCommandProcessor::UpdateSystemConstantValues(
             flags |= SpirvShaderTranslator::kSysFlag_ClampColor0Rgb7e3;
             ++army_window_.hdr_replaces;
           }
-          if (ArmyReplaceAlpha(normalized_color_mask, blend)) {
+          if (ArmyAlphaPackEnabled(army_effects_mode_) &&
+              ArmyReplaceAlpha(normalized_color_mask, blend)) {
             flags |= SpirvShaderTranslator::kSysFlag_PackColor0Alpha2;
             ++army_window_.alpha_packs;
           }
