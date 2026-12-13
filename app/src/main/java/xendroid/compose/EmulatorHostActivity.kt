@@ -3356,6 +3356,10 @@ class EmulatorHostActivity : ComponentActivity(), SurfaceHolder.Callback {
                     1 -> R.string.menu_army_legacy
                     2 -> R.string.menu_army_occlusion
                     3 -> R.string.menu_army_both
+                    4 -> R.string.menu_army_alpha
+                    5 -> R.string.menu_army_alpha_legacy
+                    6 -> R.string.menu_army_alpha_occlusion
+                    7 -> R.string.menu_army_alpha_both
                     else -> R.string.menu_army_default
                 }),
                 note = stringResource(R.string.menu_army_note)),
@@ -3712,7 +3716,7 @@ class EmulatorHostActivity : ComponentActivity(), SurfaceHolder.Callback {
         when (action) {
             InGameAction.ARMY_EFFECTS -> {
                 if (!menuState.value.armyTdc) return
-                val mode = around((0..3).toList(), armyEffects.intValue)
+                val mode = around((0..7).toList(), armyEffects.intValue)
                 armyEffects.intValue = mode
                 session.setLiveOption(xendroid.compose.core.GpuLiveOption.ARMY_EFFECTS, mode)
                 recordEvent("Army TDC", "effects mode=$mode")
