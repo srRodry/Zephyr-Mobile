@@ -80,8 +80,8 @@ static const Quirk kQuirks[] = {
      "preserve fixed-point alpha on HDR targets and sanitize non-finite exports"},
     {0x454109AB, "vulkan_army_tdc_neutralize_ssao", true,
      "replace the aliased Army TDC ambient occlusion mask with neutral AO"},
-    {0x454109AB, "spirv_texture_unorm8_precision", true,
-     "match Xenos precision for Army TDC particle mask comparisons"},
+    {0x454109AB, "spirv_texture_unorm8_precision", false,
+     "keep native filtered samples and avoid per-channel truncation in TDC"},
     // Four drains per gameplay frame in 107. Keep the queue fed between
     // them instead of returning to 1300 draws after just one small batch.
     {0x454109AB, "vulkan_drained_submission_window", int64_t(16),

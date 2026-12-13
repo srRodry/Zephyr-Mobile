@@ -213,7 +213,7 @@ int main() {
  assert(range_coherency.writes == 1 && range_coherency.current);
  assert(early_submit.writes == 1 && early_submit.current);
  assert(slow_submission.writes == 1 && slow_submission.current == 0);
- assert(selective_readback.current && neutralize_ssao.current && unorm8_precision.current);
+ assert(selective_readback.current && neutralize_ssao.current && !unorm8_precision.current && unorm8_precision.writes > 0);
  assert(accurate_resolve.current && destination_packing.current && integer_fetch.current);
  assert(frame_timing.writes == 1 && !frame_timing.current && pass_timing.writes == 1 && !pass_timing.current);
  assert(exports.current && fences.current && resolve.current == "uma");
