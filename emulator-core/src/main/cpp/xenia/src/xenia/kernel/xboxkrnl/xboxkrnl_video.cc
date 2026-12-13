@@ -556,7 +556,14 @@ void VdSwap_entry(
   // work completes. Emit that store in ring order so D3D's identifier-gated
   // waits (ring-space reclamation) can make progress.
   uint32_t syscmd_id_address = vd_system_command_buffer_id_address_.load();
-  if (syscmd_id_address) {
+  // Xenolith eb2d138c: E-mapped pages have a physical bias of 4096.
+  // Reject virtual heaps before GetPhysicalAddress casts to PhysicalHeap.
+  const auto* heap = syscmd_id_address ? kernel_memory()->LookupHeap(syscmd_id_address) : nullptr;
+  const uint32_t writeback =
+      heap && heap->heap_type() == HeapType::kGuestPhysical
+          ? kernel_memory()->GetPhysicalAddress(syscmd_id_address)
+          : UINT32_MAX;
+  if (writeback <= 0x1FFFFFFC && !(writeback & 3)) {
     // This swap submits the pending buffer: advance and write its identifier.
     uint32_t syscmd_identifier =
         vd_system_command_buffer_identifier_.fetch_add(1) + 1;
@@ -569,7 +576,7 @@ void VdSwap_entry(
           uint32_t(unk3.guest_address()), uint32_t(unk4.guest_address()));
     }
     dwords[offset++] = xenos::MakePacketType3(xenos::PM4_MEM_WRITE, 2);
-    dwords[offset++] = (syscmd_id_address & 0x1FFFFFFF) |
+    dwords[offset++] = writeback |
                        uint32_t(xenos::Endian::k8in32);
     dwords[offset++] = syscmd_identifier;
   }

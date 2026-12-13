@@ -23,6 +23,11 @@ struct Quirk {
 // Entries apply at per-game-config priority, so a user's own per-game config
 // still overrides them.
 static const Quirk kQuirks[] = {
+    // Xendroid-Plus v0.5.1 terrain workaround and scoped UMA threshold.
+    {0x4D5307F1, "depth_float24_convert_in_pixel_shader", true,
+     "retain float24 quantization for Fable II terrain layers"},
+    {0x4D5307F1, "readback_resolve_uma_read_watch_min_kb", int64_t(64),
+     "watch Fable II auxiliary resolves while preserving small copies"},
     // On the Edge 30 Ultra, Turnip GMEM lost the device during boot.
     // The same build and driver reached campaign combat with sysmem.
     {0x415608C3, "turnip_debug", "sysmem",

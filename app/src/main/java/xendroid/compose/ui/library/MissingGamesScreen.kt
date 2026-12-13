@@ -1,5 +1,7 @@
 package xendroid.compose.ui.library
 
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -12,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -60,28 +61,25 @@ fun MissingGamesScreen(
     onBack: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
-    val c = Xd.colors
     XdSingleScreen(
         title = stringResource(R.string.missing_title),
         subtitle = gamesText(missing.size),
         onBack = onBack,
+        scroll = false,
         headIcon = XdIcons.inbox,
         actions = { XdButton(stringResource(R.string.lib_menu_folders), onFolders, kind = XdButtonKind.GHOST, size = XdButtonSize.SM, icon = XdIcons.folder) },
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (missing.isEmpty()) XdEmpty(stringResource(R.string.missing_none))
-            else BoxWithConstraints {
-                val narrow = maxWidth < 560.dp
-                XdCard(Modifier.fillMaxWidth()) {
-                    Column {
-                        missing.forEachIndexed { i, title ->
-                            MissingRow(title, activity[title.titleId], coverOf, narrow, onRemove, onAddFolderOf, onFind)
-                            if (i < missing.lastIndex && !c.controller) HorizontalDivider(thickness = 1.dp, color = c.line)
-                        }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val narrow = maxWidth < 560.dp
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (missing.isEmpty()) item { XdEmpty(stringResource(R.string.missing_none)) }
+                items(missing, key = { it.titleId }) { title ->
+                    XdCard(Modifier.fillMaxWidth()) {
+                        MissingRow(title, activity[title.titleId], coverOf, narrow, onRemove, onAddFolderOf, onFind)
                     }
                 }
+                item { XdNote(stringResource(R.string.missing_note)) }
             }
-            XdNote(stringResource(R.string.missing_note))
         }
     }
 }

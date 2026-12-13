@@ -82,7 +82,7 @@ internal fun LibraryConsole(
     val foreground = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
     val animate = foreground && !preparing
     var settledId by remember { mutableStateOf(game.stableId) }
-    val settledGame = games.firstOrNull { it.stableId == settledId } ?: game
+    val settledGame = remember(games, settledId) { games.firstOrNull { it.stableId == settledId } } ?: game
     LaunchedEffect(settledGame.identityKey, foreground) {
         if (foreground) onInspect(settledGame)
     }
@@ -208,7 +208,7 @@ private fun ConsoleCoverflow(
     if (games.isEmpty()) return
     val c = Xd.colors
     val identities = remember(games) { games.map { it.stableId } }
-    val index = games.indexOfFirst { it.stableId == game.stableId }.coerceAtLeast(0)
+    val index = remember(identities, game.stableId) { identities.indexOf(game.stableId).coerceAtLeast(0) }
     var position by remember(identities) { mutableFloatStateOf(index.toFloat()) }
     var moving by remember(identities) { mutableStateOf(false) }
     var motion by remember { mutableStateOf<Job?>(null) }
@@ -221,7 +221,7 @@ private fun ConsoleCoverflow(
     LaunchedEffect(identities) {
         settleNow(currentGames[index])
         snapshotFlow { circularCoverIndex(position, games.size) }
-            .distinctUntilChanged().collect { selectNow(currentGames[it]) }
+            .distinctUntilChanged().collect { indexNow -> currentGames.getOrNull(indexNow)?.takeIf { it.stableId == identities.getOrNull(indexNow) }?.let(selectNow) }
     }
     fun travel(target: Float) {
         val previous = motion
@@ -412,9 +412,17 @@ private fun LibraryQuickCover(title: Game, art: CoverArt, picked: Boolean, onCli
     val c = Xd.colors
     val shape = RoundedCornerShape(10.dp)
     Box(Modifier.fillMaxWidth().aspectRatio(.74f).focusRing(shape).clip(shape)
-        .background(c.s2).border(1.dp, if (picked) c.acc else c.line, shape)
+        .background(c.s2).border(if (picked) 2.dp else 1.dp, if (picked) c.acc else c.line, shape)
         .clickable(role = Role.Button, onClick = onClick)
         .semantics { contentDescription = title.name; selected = picked }) {
         AsyncImage(art.model, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        if (picked || art.smart) {
+            Box(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = .9f))))
+                .padding(start = 7.dp, end = 7.dp, top = 18.dp, bottom = 7.dp)) {
+                Text(title.name, style = XdText.labelSm, color = Color.White, maxLines = 2,
+                    overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 }

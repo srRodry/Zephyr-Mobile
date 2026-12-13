@@ -32,10 +32,18 @@ object ShaderCaches {
         require(titlePattern.matches(id)) { "Invalid Title ID" }
         val shaders = File(cacheRoot, "shaders")
         return listOf("shareable", "local").flatMap { folder ->
-            File(shaders, folder).listFiles().orEmpty().filter { file ->
+            val dir = File(shaders, folder)
+            if (Files.isSymbolicLink(shaders.toPath()) || Files.isSymbolicLink(dir.toPath())) return@flatMap emptyList<File>()
+            dir.listFiles().orEmpty().filter { file ->
                 file.name.startsWith("$id.") && !Files.isSymbolicLink(file.toPath()) && file.isFile
             }
         }.sortedBy { it.path }
+    }
+
+    fun trimForLaunch(cacheRoot: File, title: String?, budgetBytes: Long = DEFAULT_BUDGET_BYTES): Cleared {
+        val id = title?.trim()?.uppercase()?.takeIf { it != "00000000" && titlePattern.matches(it) }
+            ?: return Cleared(0, 0, 0)
+        return trimToBudget(cacheRoot, budgetBytes, id)
     }
 
     data class Cleared(val files: Int, val bytes: Long, val failed: Int)
@@ -76,6 +84,9 @@ object ShaderCaches {
                 byTitle.getOrPut(id) { ArrayList() }.add(file)
             }
         }
+        // Refresh the active title in the same directory pass, even below budget.
+        val now = System.currentTimeMillis()
+        if (keep != null) byTitle[keep]?.forEach { it.setLastModified(now) }
         var totalBytes = byTitle.values.sumOf { group -> group.sumOf(File::length) }
         if (totalBytes <= budgetBytes) return Cleared(0, 0, 0)
 

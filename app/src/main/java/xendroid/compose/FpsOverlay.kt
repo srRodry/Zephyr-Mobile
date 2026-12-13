@@ -95,12 +95,12 @@ private data class GpuSource(
 private fun findGpuSource(): GpuSource? {
     return runCatching {
         val kgslPercent = File("/sys/class/kgsl/kgsl-3d0/gpu_busy_percentage")
-        if (kgslPercent.isFile) {
+        if (readDirectGpuPercent(kgslPercent) != null) {
             return GpuSource(directPercentFile = kgslPercent)
         }
 
         val kgslDevfreqLoad = File("/sys/class/kgsl/kgsl-3d0/devfreq/gpu_load")
-        if (kgslDevfreqLoad.isFile) {
+        if (readDirectGpuPercent(kgslDevfreqLoad) != null) {
             return GpuSource(directPercentFile = kgslDevfreqLoad)
         }
 
@@ -109,14 +109,14 @@ private fun findGpuSource(): GpuSource? {
             val name = node.name.lowercase(Locale.US)
             if (name.contains("gpu") || name.contains("kgsl") || name.contains("3d")) {
                 val load = File(node, "load")
-                if (load.isFile) {
+                if (readDirectGpuPercent(load) != null) {
                     return GpuSource(directPercentFile = load)
                 }
             }
         }
 
         val kgslBusy = File("/sys/class/kgsl/kgsl-3d0/gpubusy")
-        if (kgslBusy.isFile) {
+        if (kgslBusy.canRead()) {
             return GpuSource(counterFile = kgslBusy)
         }
 
@@ -141,7 +141,7 @@ private fun readGpuCounter(file: File): GpuCounter? {
         if (values.size < 2) return null
         val busy = values[0].toLongOrNull() ?: return null
         val total = values[1].toLongOrNull() ?: return null
-        if (busy < 0L || total <= 0L) return null
+        if (busy < 0L || total <= 0L || busy > total) return null
         GpuCounter(busy = busy, total = total)
     }.getOrNull()
 }
@@ -185,29 +185,21 @@ private fun readBatterySample(context: Context): BatterySample? {
     )
 }
 
-private fun readCpuSocTemperature(): Float? {
-    return runCatching {
-        val thermalDir = File("/sys/class/thermal")
-        thermalDir.listFiles()?.forEach { zone ->
-            if (zone.name.startsWith("thermal_zone")) {
-                val typeFile = File(zone, "type")
-                val tempFile = File(zone, "temp")
-                if (typeFile.isFile && tempFile.isFile) {
-                    val type = typeFile.readText().lowercase(Locale.US)
-                    if (type.contains("cpu") || type.contains("soc") || type.contains("tsens") || type.contains("mtk")) {
-                        val rawTemp = tempFile.readText().trim().toFloatOrNull()
-                        if (rawTemp != null && rawTemp > 0) {
-                            val temp = if (rawTemp > 1000f) rawTemp / 1000f else rawTemp
-                            if (temp in 10f..115f) {
-                                return temp
-                            }
-                        }
-                    }
-                }
-            }
+// Probe once per active HUD configuration. A denied zone must not hide the others.
+private fun findComputeSensors(): List<File> =
+    runCatching { File("/sys/class/thermal").listFiles() }.getOrNull().orEmpty()
+        .filter { it.name.startsWith("thermal_zone") }
+        .mapNotNull { zone ->
+            val type = runCatching { File(zone, "type").readText().trim().lowercase(Locale.US) }
+                .getOrNull() ?: return@mapNotNull null
+            if (listOf("batt", "chg", "charger", "skin", "usb").any { it in type }) return@mapNotNull null
+            if (type.contains("cpu") || type.contains("gpu") || type == "soc" || type.startsWith("soc-thermal"))
+                File(zone, "temp") else null
         }
-        null
-    }.getOrNull()
+
+private fun computeTemperature(file: File): Float? {
+    val raw = runCatching { file.readText().trim().toFloatOrNull() }.getOrNull() ?: return null
+    return (if (raw > 1000f) raw / 1000f else raw).takeIf { it in 10f..115f }
 }
 
 /** 15g: the HUD's place, size and look in its preferences ([HudPlacements]' keys). */
@@ -338,9 +330,11 @@ fun FpsOverlay(
 
         var previousCpuMs = Process.getElapsedCpuTime()
         var previousWallNs = SystemClock.elapsedRealtimeNanos()
-        var previousPresentCount = session.hostPresentSubmissionCount()
+        var previousPresentCount = if (!compact && HudMetric.HOST_SUBMISSIONS in metrics)
+            session.hostPresentSubmissionCount() else 0L
+        presentSubmissionsPerSecond = null
         var previousPresentNs = previousWallNs
-        var previousGpu: GpuCounter? = null
+        val sensors by lazy { findComputeSensors() }
         var gpuSource: GpuSource? = null
         var gpuSourceSearched = false
         var tick = 0L
@@ -370,7 +364,7 @@ fun FpsOverlay(
                 continue
             }
 
-            if (HudMetric.HOST_SUBMISSIONS in metrics) {
+            if (HudMetric.HOST_SUBMISSIONS in metrics && generatedNs - previousPresentNs >= 1_000_000_000L) {
                 val presentCount = session.hostPresentSubmissionCount()
                 val presentNs = SystemClock.elapsedRealtimeNanos()
                 presentSubmissionsPerSecond = presentSubmissionRate(
@@ -412,24 +406,17 @@ fun FpsOverlay(
                 if (HudMetric.GPU in metrics && source?.directPercentFile != null) {
                     gpuUsage = readDirectGpuPercent(source.directPercentFile)
                 } else if (HudMetric.GPU in metrics && source?.counterFile != null) {
-                    val currentGpu = readGpuCounter(source.counterFile)
-                    if (previousGpu != null && currentGpu != null) {
-                        val busyDelta = currentGpu.busy - previousGpu!!.busy
-                        val totalDelta = currentGpu.total - previousGpu!!.total
-                        if (busyDelta >= 0L && totalDelta > 0L) {
-                            gpuUsage = (busyDelta.toDouble() / totalDelta.toDouble() * 100.0)
-                                .coerceIn(0.0, 100.0)
-                                .roundToInt()
-                        }
+                    // KGSL gpubusy is a pair for one sampling window.
+                    gpuUsage = readGpuCounter(source.counterFile)?.let {
+                        (100.0 * it.busy / it.total).roundToInt()
                     }
-                    previousGpu = currentGpu
                 }
 
                 // FPS and CPU/GPU utilization retain the requested cadence. Slow
                 // sensors share the fuel gauge's 1 Hz cadence and keep the last sample.
                 val slowSample = tick % pollHz.coerceIn(1, 10) == 0L
                 val bTemp = if (HudMetric.BATTERY_TEMPERATURE in metrics && slowSample) readBatteryTemperature(context) else batTemp
-                val sTemp = if (HudMetric.SOC_TEMPERATURE in metrics && slowSample) readCpuSocTemperature() else socTemp
+                val sTemp = if (HudMetric.SOC_TEMPERATURE in metrics && slowSample) sensors.mapNotNull(::computeTemperature).maxOrNull() else socTemp
                 val ram = if (HudMetric.RAM in metrics && slowSample) readRamUsage(context) else (ramUsed to ramTotal)
                 // The fuel gauge once a second: four binder calls are not worth 4 Hz.
                 if (metrics.any { it in POWER_METRICS } && tick % pollHz.coerceIn(1, 10) == 0L) {
@@ -679,7 +666,7 @@ internal fun HudBar(
         Row(
             Modifier.padding(top = if (style.edge == HudEdge.TOP) (4 * scale).dp else 0.dp, bottom = if (style.edge == HudEdge.BOTTOM) (4 * scale).dp else 0.dp)
                 .then(if (look == HudLook.BOX && style.opacity > 0f) {
-                    val shape = RoundedCornerShape(50)
+                    val shape = RoundedCornerShape((12 * scale).dp)
                     Modifier.background(Color(0xFF071A13).copy(alpha = style.opacity), shape)
                         .border(1.dp, Color(0xFFB1ED8A).copy(alpha = style.opacity * .45f), shape)
                 } else Modifier)
@@ -691,9 +678,12 @@ internal fun HudBar(
             lines.forEachIndexed { i, line ->
                 if (i > 0) Box(Modifier.width(1.dp).height((12 * scale).dp)
                     .background(Color.White.copy(alpha = .20f)))
-                Row(horizontalArrangement = Arrangement.spacedBy((5 * scale).dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(line.label, style = text.copy(fontWeight = FontWeight.Bold), color = labelColor(line, style.colors), maxLines = 1)
-                    Text(line.value, style = text, color = valueColor(line, style.colors), maxLines = 1)
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(line.label, style = text.copy(fontSize = (baseFontSizeSp * scale * .88f).sp,
+                        lineHeight = (baseFontSizeSp * scale * 1.12f).sp, fontWeight = FontWeight.Medium),
+                        color = labelColor(line, style.colors), maxLines = 1)
+                    Text(line.value, style = text.copy(fontWeight = FontWeight.Bold),
+                        color = valueColor(line, style.colors), maxLines = 1)
                 }
                 if (i == 0) graph?.let { FpsGraph(it, style.colors, Modifier.width((64 * scale).dp).height((14 * scale).dp)) }
             }

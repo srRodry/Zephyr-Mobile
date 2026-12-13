@@ -13,6 +13,19 @@ class ShaderCachesTest {
     private fun file(root: File, path: String, bytes: Int = 10): File =
         File(root, path).apply { parentFile.mkdirs(); writeBytes(ByteArray(bytes)) }
 
+    @Test fun launchProtectsTheActiveCacheAndSkipsUnknownTitles() {
+        val root = folder.newFolder()
+        val current = file(root, "shaders/local/454109AB.vk.bin")
+        val old = file(root, "shaders/shareable/12345678.xsh")
+        current.setLastModified(1000L)
+        for (id in listOf(null, "", "bad", "00000000")) {
+            assertEquals(0, ShaderCaches.trimForLaunch(root, id, 0).files)
+        }
+        assertEquals(1, ShaderCaches.trimForLaunch(root, " 454109ab ", 0).files)
+        assertTrue(current.lastModified() > 1000L)
+        assertFalse(old.exists())
+    }
+
     @Test fun theCacheRootFollowsTheCore() {
         val storage = File("/storage/emulated/0/Android/data/x/files")
         assertEquals(File(storage, "cache"), ShaderCaches.cacheRoot(storage, null))

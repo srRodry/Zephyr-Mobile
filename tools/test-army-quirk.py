@@ -203,6 +203,12 @@ int main() {
           integer_fetch.writes == 0 && frame_timing.writes == 0 && pass_timing.writes == 0 &&
           mid_draws.writes == 0 && slow_submission.writes == 0 && drain_window.writes == 0 && drain_draws.writes == 0 && callsites.writes == 0);
  }
+ Var<bool> terrain;
+ Var<int64_t> threshold;
+ variables.insert({{"depth_float24_convert_in_pixel_shader", &terrain},
+                   {"readback_resolve_uma_read_watch_min_kb", &threshold}});
+ assert(xe::game_quirks::Apply(0x4D5307F1) == 2);
+ assert(terrain.current && threshold.current == 64);
  assert(xe::game_quirks::Apply(0x454109AB) == 23);
  assert(!selective_refresh.writes && direct_delta.writes == 1 && direct_delta.current);
  assert(!float_filter.writes);

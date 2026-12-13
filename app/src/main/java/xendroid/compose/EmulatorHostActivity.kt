@@ -305,6 +305,8 @@ class EmulatorHostActivity : ComponentActivity(), SurfaceHolder.Callback {
         controllerSlots.players.forEachIndexed { slot, key ->
             val deviceId = key?.let { k -> controllerKeys.entries.firstOrNull { it.value == k }?.key } ?: return@forEachIndexed
             val amplitude = xendroid.compose.gamepad.rumbleAmplitude(state.getOrElse(slot) { 0L }, rumbleSettings.value.forDevice(key))
+            // Skip idle slots before querying Android's input and vibrator services.
+            if (amplitude == 0 && (rumbleAmplitudes[deviceId] ?: 0) == 0) return@forEachIndexed
             val vibrator = controllerVibrator(deviceId) ?: return@forEachIndexed
             if (amplitude > 0) {
                 // Short overlapping shots: stops by itself if this loop does.
@@ -316,6 +318,25 @@ class EmulatorHostActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
     }
 
+    private fun maintainShaderCache(title: String) {
+        lifecycleScope.launch(Dispatchers.IO) {
+            runCatching {
+                val config = ConfigStore(applicationContext).openLiveSnapshot()
+                val configured = try {
+                    config.getString("Storage", "cache_root")
+                } finally {
+                    config.closeDiscard()
+                }
+                val root = xendroid.compose.core.ShaderCaches.cacheRoot(
+                    java.io.File(Utils.get_storage_root_path()), configured)
+                val trimmed = xendroid.compose.core.ShaderCaches.trimForLaunch(root, title)
+                if (trimmed.files != 0) {
+                    Log.i(TAG, "Trimmed ${trimmed.files} old shader cache files (${trimmed.bytes / (1024 * 1024)} MiB)")
+                }
+            }.onFailure { Log.w(TAG, "Shader cache trim failed", it) }
+        }
+    }
+
     private fun stopRumble() {
         rumbleAmplitudes.keys.toList().forEach { id -> if ((rumbleAmplitudes[id] ?: 0) > 0) controllerVibrator(id)?.cancel() }
         rumbleAmplitudes.clear()
@@ -323,6 +344,7 @@ class EmulatorHostActivity : ComponentActivity(), SurfaceHolder.Callback {
 
     private fun controllerVibrator(deviceId: Int): Vibrator? {
         val device = InputDevice.getDevice(deviceId) ?: return null
+        if (device.isVirtual) return null
         val vibrator = if (Build.VERSION.SDK_INT >= 31) device.vibratorManager.defaultVibrator
         else @Suppress("DEPRECATION") device.vibrator
         return vibrator.takeIf { it.hasVibrator() }
@@ -331,6 +353,7 @@ class EmulatorHostActivity : ComponentActivity(), SurfaceHolder.Callback {
     private val inputDeviceListener = object : android.hardware.input.InputManager.InputDeviceListener {
         override fun onInputDeviceAdded(deviceId: Int) = noteController(deviceId, "connected")
         override fun onInputDeviceRemoved(deviceId: Int) {
+            rumbleAmplitudes.remove(deviceId)
             controllers.remove(deviceId)?.let { recordEvent("controller", "disconnected ($it)", flush = true) }
             if (deviceId == touchHiddenBy) touchControlsBack("the controller disconnected")
             // Release only what the lost controller held (I04); its player slot frees up.
@@ -757,22 +780,6 @@ class EmulatorHostActivity : ComponentActivity(), SurfaceHolder.Callback {
                 return@launch
             }
             recordEvent("storage", "ready")
-            withContext(Dispatchers.IO) {
-                runCatching {
-                    val config = ConfigStore(applicationContext).openLiveSnapshot()
-                    val configured = try {
-                        config.getString("Storage", "cache_root")
-                    } finally {
-                        config.closeDiscard()
-                    }
-                    val root = xendroid.compose.core.ShaderCaches.cacheRoot(
-                        java.io.File(Utils.get_storage_root_path()), configured)
-                    val trimmed = xendroid.compose.core.ShaderCaches.trimToBudget(root)
-                    if (trimmed.files != 0) {
-                        Log.i(TAG, "Trimmed ${trimmed.files} old shader cache files (${trimmed.bytes / (1024 * 1024)} MiB)")
-                    }
-                }.onFailure { Log.w(TAG, "Shader cache trim failed", it) }
-            }
             // U09: Cancel can come during any wait above; a start cancelled this early leaves
             // no run and boots nothing (the activity is already finishing).
             if (bootCancelled) return@launch
@@ -1681,6 +1688,7 @@ class EmulatorHostActivity : ComponentActivity(), SurfaceHolder.Callback {
                                     val activeRun = runId
                                     if (activeTitle != controlsTitleId) {
                                         controlsTitleId = activeTitle
+                                        if (activeTitle != null) maintainShaderCache(activeTitle)
                                         activeTitleState.value = activeTitle
                                         menuState.value = menuState.value.forTitle(activeTitle)
                                         if (armyEffects.intValue != 0) {
