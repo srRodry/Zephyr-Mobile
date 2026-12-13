@@ -82,8 +82,8 @@ static const Quirk kQuirks[] = {
      "replace the aliased Army TDC ambient occlusion mask with neutral AO"},
     {0x454109AB, "spirv_texture_unorm8_precision", false,
      "keep native filtered samples and avoid per-channel truncation in TDC"},
-    // Four drains per gameplay frame in 107. Keep the queue fed between
-    // them instead of returning to 1300 draws after just one small batch.
+    {0x454109AB, "vulkan_mid_frame_submission_draws", int64_t(384),
+     "bound long Army TDC batches outside the post-drain window"},
     {0x454109AB, "vulkan_drained_submission_window", int64_t(16),
      "overlap command recording with the GPU between Army TDC export waits"},
     {0x454109AB, "vulkan_drained_submission_draws", int64_t(192),

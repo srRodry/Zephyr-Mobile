@@ -159,7 +159,7 @@ int main() {
  Var<bool> accurate_resolve, destination_packing, integer_fetch, frame_timing, pass_timing;
  Var<bool> selective_readback, neutralize_ssao, unorm8_precision, sanitize_hdr, range_coherency;
  Var<bool> early_submit, callsites, selective_refresh, float_filter, direct_delta;
- Var<int64_t> slow_submission, drain_window, drain_draws;
+ Var<int64_t> slow_submission, drain_window, drain_draws, mid_draws;
  Var<std::string> resolve, visibility;
  std::unordered_map<std::string, cvar::IConfigVar*> variables{{"clear_memory_page_state", &refresh}};
  cvar::ConfigVars = &variables;
@@ -187,6 +187,7 @@ int main() {
                    {"log_gpu_frame_time_breakdown", &frame_timing},
                    {"log_gpu_frame_time_breakdown_passes", &pass_timing},
                    {"vulkan_log_slow_submission_ms", &slow_submission},
+                   {"vulkan_mid_frame_submission_draws", &mid_draws},
                    {"vulkan_drained_submission_window", &drain_window},
                    {"vulkan_drained_submission_draws", &drain_draws},
                    {"vulkan_frame_sync_callsite_stats", &callsites}});
@@ -200,13 +201,14 @@ int main() {
           range_coherency.writes == 0 && early_submit.writes == 0);
    assert(accurate_resolve.writes == 0 && destination_packing.writes == 0 &&
           integer_fetch.writes == 0 && frame_timing.writes == 0 && pass_timing.writes == 0 &&
-          slow_submission.writes == 0 && drain_window.writes == 0 && drain_draws.writes == 0 && callsites.writes == 0);
+          mid_draws.writes == 0 && slow_submission.writes == 0 && drain_window.writes == 0 && drain_draws.writes == 0 && callsites.writes == 0);
  }
- assert(xe::game_quirks::Apply(0x454109AB) == 22);
+ assert(xe::game_quirks::Apply(0x454109AB) == 23);
  assert(!selective_refresh.writes && direct_delta.writes == 1 && direct_delta.current);
  assert(!float_filter.writes);
  assert(visibility.current == "fast");
  assert(drain_window.writes == 1 && drain_window.current == 16);
+ assert(mid_draws.writes == 1 && mid_draws.current == 384);
  assert(drain_draws.writes == 1 && drain_draws.current == 192);
  assert(callsites.writes == 1 && !callsites.current);
  assert(sanitize_hdr.writes == 1 && sanitize_hdr.current);

@@ -23,6 +23,7 @@
 #include <cstring>
 
 #if defined(__ANDROID__)
+#include <android/log.h>
 #include <sys/system_properties.h>
 #include <unistd.h>
 #endif
@@ -9488,6 +9489,13 @@ void VulkanCommandProcessor::CheckSubmissionCompletionAndDeviceLoss(
         command_buffers_submitted_.size(), frame_current_, frame_open_,
         submission_open_);
     LogRecentSubmissions("submission-check");
+#if defined(__ANDROID__)
+    __android_log_print(ANDROID_LOG_ERROR, "ZephyrGPU",
+        "device_lost check frame=%llu draw=%u pending=%zu batch=%u",
+        static_cast<unsigned long long>(frame_current_),
+        static_cast<unsigned>(frame_draw_index_), command_buffers_submitted_.size(),
+        static_cast<unsigned>(draws_since_submission_));
+#endif
     device_lost_ = true;
     graphics_system_->OnHostGpuLossFromAnyThread(true);
     return;
