@@ -57,6 +57,7 @@ bool EntryTable::Publish(Entry* entry, Function* function,
   entry->function = function;
   entry->end_address = end_address;
   if (function && end_address >= entry->address) {
+    ready_by_address_.emplace(entry->address, entry);
     max_span_ = std::max(max_span_, end_address - entry->address);
   }
   entry->status = function ? Entry::STATUS_READY : Entry::STATUS_FAILED;
@@ -72,6 +73,7 @@ void EntryTable::Delete(uint32_t address) {
   if (it == entries_.end()) return;
   const bool compiling = it->second->status == Entry::STATUS_COMPILING;
   if (compiling) it->second->status = Entry::STATUS_FAILED;
+  ready_by_address_.erase(address);
   retired_.push_back(std::move(it->second));
   entries_.erase(it);
   lock.unlock();
@@ -84,10 +86,10 @@ std::vector<Function*> EntryTable::FindWithAddress(uint32_t address) {
   // Overlapping entry points are valid. Preserve ascending search order
   // for longjmp while avoiding a full scan for each return site.
   const uint32_t low = address > max_span_ ? address - max_span_ : 0;
-  for (auto it = entries_.lower_bound(low);
-       it != entries_.end() && it->first <= address; ++it) {
+  for (auto it = ready_by_address_.lower_bound(low);
+       it != ready_by_address_.end() && it->first <= address; ++it) {
     const Entry& entry = *it->second;
-    if (entry.status == Entry::STATUS_READY && address <= entry.end_address) {
+    if (address <= entry.end_address) {
       functions.push_back(entry.function);
     }
   }

@@ -51,7 +51,7 @@ enum class InGameAction(val kind: RowKind) {
     /** GPU options switched live ([xendroid.compose.core.GpuLiveOption]): shaders that never stall
      *  the frame, 4x MSAA kept as 2x, cut-out transparency and the shading rate. */
     SMOOTH_SHADERS(RowKind.TOGGLE), MSAA_4X_AS_2X(RowKind.TOGGLE), CUTOUT_TRANSPARENCY(RowKind.TOGGLE),
-    SHADING_RATE(RowKind.CYCLE),
+    SHADING_RATE(RowKind.CYCLE), ARMY_EFFECTS(RowKind.CYCLE),
 
     // HUD
     PERFORMANCE_HUD(RowKind.TOGGLE),
@@ -123,7 +123,7 @@ val inGamePageGroups: Map<InGamePage, List<MenuGroup>> = mapOf(
     InGamePage.SYSTEM to listOf(
         MenuGroup(R.string.menu_group_frames, listOf(InGameAction.FPS_LIMIT, InGameAction.REFRESH_RATE)),
         MenuGroup(R.string.menu_group_gpu, listOf(InGameAction.SMOOTH_SHADERS, InGameAction.MSAA_4X_AS_2X,
-            InGameAction.CUTOUT_TRANSPARENCY, InGameAction.SHADING_RATE)),
+            InGameAction.CUTOUT_TRANSPARENCY, InGameAction.SHADING_RATE, InGameAction.ARMY_EFFECTS)),
         MenuGroup(R.string.menu_group_power, listOf(InGameAction.SUSTAINED_PERFORMANCE, InGameAction.PERFORMANCE_HINTS,
             InGameAction.BACKGROUND_POLICY)),
     ),
@@ -188,12 +188,15 @@ data class InGameMenuState(
     val advanced: Set<InGamePage> = emptySet(),
     /** Round 2: the chip under the controller's cursor in a [RowKind.MULTI] row. */
     val chip: Int = 0,
+    val armyTdc: Boolean = false,
 ) {
     /** The category's options as shown, what hardware navigation moves through: the common ones in
      *  their groups, then [InGameAction.MORE_OPTIONS] when the category has advanced ones, then
      *  those (still in their groups) when open. */
     fun actions(page: InGamePage = this.page): List<InGameAction> {
-        val shown = inGamePageActions.getValue(page).filter { developer || it !in developerActions }
+        val shown = inGamePageActions.getValue(page).filter {
+            (developer || it !in developerActions) && (it != InGameAction.ARMY_EFFECTS || armyTdc)
+        }
         val (more, common) = shown.partition { it in advancedActions }
         if (more.isEmpty()) return common
         return common + InGameAction.MORE_OPTIONS + if (page in advanced) more else emptyList()
@@ -217,6 +220,15 @@ data class InGameMenuState(
 
     val action: InGameAction?
         get() = if (confirmingQuit || logPicker) null else actions().getOrNull(selected)
+
+    fun forTitle(id: String?): InGameMenuState {
+        val enabled = id.equals("454109AB", ignoreCase = true)
+        if (enabled == armyTdc) return this
+        // A title change can remove the selected row. Reset only this page.
+        val next = selections.toMutableList()
+        next[InGamePage.SYSTEM.ordinal] = 0
+        return copy(armyTdc = enabled, selections = next)
+    }
 
     fun show(pause: Boolean): InGameMenuState =
         copy(open = true, confirmingQuit = false, logPicker = false, pausedByMenu = pause)

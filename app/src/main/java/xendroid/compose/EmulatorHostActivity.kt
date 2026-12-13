@@ -130,7 +130,7 @@ class EmulatorHostActivity : ComponentActivity(), SurfaceHolder.Callback {
         private const val VOLUME_KEY = "APU|volume"
         private const val IMAGE_LIVE = "image"
         private val MENU_CONFIG_KEYS = listOf(FPS_KEY, SCALING_KEY, AA_KEY, CAS_KEY, DITHER_KEY, TOUCH_KEY, VOLUME_KEY) +
-            xendroid.compose.core.GpuLiveOption.entries.map { it.key }
+            xendroid.compose.core.GpuLiveOption.entries.filterNot { it.sessionOnly }.map { it.key }
         private val FPS_CHOICES = listOf(0, 20, 30, 45, 60, 90, 120)
         private val HUD_DETAILS = listOf(xendroid.compose.core.HudDetail.COMPACT, xendroid.compose.core.HudDetail.FULL,
             xendroid.compose.core.HudDetail.PANEL)
@@ -424,6 +424,7 @@ class EmulatorHostActivity : ComponentActivity(), SurfaceHolder.Callback {
     /** Round 2: the config keys this game has its own value for (the menu's "this game" tags). */
     private val gameOwnKeys = mutableStateOf<Set<String>>(emptySet())
     /** The in-game menu's GPU options as the core runs them (read at boot, then the menu's). */
+    private val armyEffects = mutableIntStateOf(0)
     private val gpuLive = mutableStateOf<Map<xendroid.compose.core.GpuLiveOption, Int>>(emptyMap())
     /** Round 2: each changed setting's live value before the session's first change of it, for Undo. */
     private val liveBefore = mutableMapOf<String, Any?>()
@@ -1681,6 +1682,11 @@ class EmulatorHostActivity : ComponentActivity(), SurfaceHolder.Callback {
                                     if (activeTitle != controlsTitleId) {
                                         controlsTitleId = activeTitle
                                         activeTitleState.value = activeTitle
+                                        menuState.value = menuState.value.forTitle(activeTitle)
+                                        if (armyEffects.intValue != 0) {
+                                            armyEffects.intValue = 0
+                                            session.setLiveOption(xendroid.compose.core.GpuLiveOption.ARMY_EFFECTS, 0)
+                                        }
                                         // 15g: this game's own HUD look, when it has one.
                                         hudLook.value = xendroid.compose.core.HudPlacements.read(
                                             HudPreferences.of(this@EmulatorHostActivity), activeTitle).look
@@ -3148,7 +3154,7 @@ class EmulatorHostActivity : ComponentActivity(), SurfaceHolder.Callback {
         menuPaused.value = session.isPauseComplete()
         fpsLimitState.intValue = session.fpsLimit()
         presentationState.value = session.presentationState()
-        menuState.value = menuState.value.show(pausedHere)
+        menuState.value = menuState.value.forTitle(session.activeTitleId()).show(pausedHere)
         menuStatus.value = runCatching { buildMenuStatus() }.getOrDefault(emptyList())
         refreshFpsConfig()
         refreshDriverLine()
@@ -3345,6 +3351,14 @@ class EmulatorHostActivity : ComponentActivity(), SurfaceHolder.Callback {
             InGameAction.SHADING_RATE to MenuValue(text = when (gpuValue(xendroid.compose.core.GpuLiveOption.SHADING_RATE)) {
                     1 -> "2×1"; 2 -> "1×2"; 3 -> "2×2"; else -> stringResource(R.string.menu_shading_rate_full) },
                 own = xendroid.compose.core.GpuLiveOption.SHADING_RATE.key in own, note = stringResource(R.string.menu_shading_rate_note)),
+            InGameAction.ARMY_EFFECTS to MenuValue(
+                text = stringResource(when (armyEffects.intValue) {
+                    1 -> R.string.menu_army_legacy
+                    2 -> R.string.menu_army_occlusion
+                    3 -> R.string.menu_army_both
+                    else -> R.string.menu_army_default
+                }),
+                note = stringResource(R.string.menu_army_note)),
             InGameAction.SCREENSHOT to MenuValue(text = stringResource(R.string.menu_screenshot_note)),
             InGameAction.SUSTAINED_PERFORMANCE to MenuValue(on = sustainedMode.value, enabled = sustainedAvailable.value,
                 text = if (!sustainedAvailable.value) unavailable else null),
@@ -3696,6 +3710,13 @@ class EmulatorHostActivity : ComponentActivity(), SurfaceHolder.Callback {
     private fun cycleMenuValue(action: InGameAction, step: Int) {
         fun <T> around(list: List<T>, current: T): T = list[(list.indexOf(current).coerceAtLeast(0) + step + list.size) % list.size]
         when (action) {
+            InGameAction.ARMY_EFFECTS -> {
+                if (!menuState.value.armyTdc) return
+                val mode = around((0..3).toList(), armyEffects.intValue)
+                armyEffects.intValue = mode
+                session.setLiveOption(xendroid.compose.core.GpuLiveOption.ARMY_EFFECTS, mode)
+                recordEvent("Army TDC", "effects mode=$mode")
+            }
             InGameAction.SHADING_RATE -> setGpuLive(xendroid.compose.core.GpuLiveOption.SHADING_RATE, around((0..3).toList(), gpuValue(xendroid.compose.core.GpuLiveOption.SHADING_RATE)))
             InGameAction.SCALING_EFFECT -> {
                 rememberLive(SCALING_KEY, scalingEffect.intValue)
@@ -4035,7 +4056,8 @@ class EmulatorHostActivity : ComponentActivity(), SurfaceHolder.Callback {
         }
     }
 
-    private fun gpuValue(option: xendroid.compose.core.GpuLiveOption): Int = gpuLive.value[option] ?: option.default
+    private fun gpuValue(option: xendroid.compose.core.GpuLiveOption): Int =
+        gpuLive.value[option] ?: option.titleOverride(activeTitleState.value) ?: option.default
 
     /** A GPU option from the in-game menu: in the core from its next frame, and kept for the game. */
     private fun setGpuLive(option: xendroid.compose.core.GpuLiveOption, value: Int) {

@@ -31,10 +31,14 @@ enum class LiveOption : uint32_t {
   kAlphaToCoverageAsAlphaTest,
   // vulkan_shading_rate: 0 to 3.
   kShadingRate,
+  // Session only. Bit 0 restores 108 color math, bit 1 uses guest AO.
+  kArmyEffects,
 
   kCount,
 };
 
+// Keep the JNI ordinal in sync with GpuLiveOption and InGameMenuStateTest.
+static_assert(uint32_t(LiveOption::kArmyEffects) == 4);
 constexpr int32_t kLiveOptionUnset = INT32_MIN;
 
 inline std::atomic<int32_t>& LiveOptionValue(LiveOption option) {

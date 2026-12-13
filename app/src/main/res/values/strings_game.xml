@@ -163,6 +163,12 @@
     <string name="menu_msaa_2x_note">Faster in games with 4× MSAA; edges a little less smooth</string>
     <string name="menu_t_cutout">Cut-out transparency</string>
     <string name="menu_cutout_note">Faster foliage, fences and hair, with hard edges</string>
+    <string name="menu_t_army_effects">Smoke and lighting</string>
+    <string name="menu_army_default">HDR correction</string>
+    <string name="menu_army_legacy">108 colors</string>
+    <string name="menu_army_occlusion">Game occlusion</string>
+    <string name="menu_army_both">108 + game occlusion</string>
+    <string name="menu_army_note">Compare at the same spot after resuming. This setting resets when the game closes.</string>
     <string name="menu_t_shading_rate">Shading rate</string>
     <string name="menu_shading_rate_full">Every pixel</string>
     <string name="menu_shading_rate_note">Above 1 pixel, textures and lighting get coarser inside shapes; edges stay sharp</string>

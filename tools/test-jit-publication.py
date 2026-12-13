@@ -61,6 +61,15 @@ int main() {
   assert(!table.Publish(old, &functions[1], 0x83CEDF00));
   assert(table.Publish(current, &functions[2], 0x83CEDF00));
   assert(table.Get(0x83CEDEBC) == current);
+  assert(table.FindWithAddress(0x83CEDEFC) ==
+         std::vector<Function*>{&functions[2]});
+  table.Delete(0x83CEDEBC);
+  assert(!table.Get(0x83CEDEBC) && table.FindWithAddress(0x83CEDEFC).empty());
+  assert(table.GetOrCreate(0x83CEDEBC,&current) == Entry::STATUS_NEW);
+  assert(table.Publish(current, &functions[3], 0x83CEDEBC));
+  assert(table.FindWithAddress(0x83CEDEBC) ==
+         std::vector<Function*>{&functions[3]});
+  assert(table.FindWithAddress(0x83CEDEFC).empty());
   for (uint32_t addr : {0u, 4u, 16u, 0xFFFFFFFCu}) {
     assert(table.GetOrCreate(addr, &current) == Entry::STATUS_NEW);
     assert(table.Publish(current, &functions[addr==0?1:2],

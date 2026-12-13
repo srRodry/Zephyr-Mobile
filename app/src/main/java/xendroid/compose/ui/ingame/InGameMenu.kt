@@ -715,6 +715,7 @@ internal fun InGameAction.title(): String = stringResource(
         InGameAction.MSAA_4X_AS_2X -> R.string.menu_t_msaa_2x
         InGameAction.CUTOUT_TRANSPARENCY -> R.string.menu_t_cutout
         InGameAction.SHADING_RATE -> R.string.menu_t_shading_rate
+        InGameAction.ARMY_EFFECTS -> R.string.menu_t_army_effects
         InGameAction.PERFORMANCE_HUD -> R.string.menu_t_hud
         InGameAction.HUD_LAYOUT -> R.string.menu_t_hud_layout
         InGameAction.HUD_STYLE -> R.string.menu_t_hud_detail

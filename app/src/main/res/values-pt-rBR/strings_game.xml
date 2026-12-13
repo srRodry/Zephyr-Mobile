@@ -163,6 +163,12 @@
     <string name="menu_msaa_2x_note">Mais rápido nos jogos com MSAA 4×; bordas um pouco menos suaves</string>
     <string name="menu_t_cutout">Transparência recortada</string>
     <string name="menu_cutout_note">Folhagens, grades e cabelos mais rápidos, com bordas duras</string>
+    <string name="menu_t_army_effects">Fumaça e iluminação</string>
+    <string name="menu_army_default">Correção HDR</string>
+    <string name="menu_army_legacy">Cores da 108</string>
+    <string name="menu_army_occlusion">Oclusão do jogo</string>
+    <string name="menu_army_both">108 + oclusão do jogo</string>
+    <string name="menu_army_note">Retome a mesma cena para comparar. A opção volta ao padrão ao fechar o jogo.</string>
     <string name="menu_t_shading_rate">Taxa de sombreamento</string>
     <string name="menu_shading_rate_full">Todo pixel</string>
     <string name="menu_shading_rate_note">Acima de 1 pixel, texturas e luz ficam mais grossas dentro das formas; as bordas continuam nítidas</string>

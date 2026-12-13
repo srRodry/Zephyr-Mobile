@@ -104,7 +104,7 @@ struct ArmyTdcWindow {
   uint32_t compact_copies = 0, hdr_writes = 0, alpha_packs = 0;
   uint32_t hdr_replaces = 0, blend_alpha = 0;
   uint32_t first_status = 0, first_size = 0, cache_only = 0;
-  uint32_t watch_hits = 0, restarts = 0;
+  uint32_t watch_hits = 0, restarts = 0, mode_changes = 0;
   uint64_t wait_slot_ns[5] = {};
   uint64_t compact_bytes = 0;
   uint64_t wait_ns = 0, export_wait_ns = 0, waits = 0;

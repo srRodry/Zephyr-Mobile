@@ -15,6 +15,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <unordered_map>
 #include <vector>
 
 namespace xe {
@@ -57,7 +58,11 @@ class EntryTable {
   std::condition_variable changed_;
   uint32_t waiters_ = 0;
   uint32_t max_span_ = 0;
-  std::map<uint32_t, std::unique_ptr<Entry>> entries_;
+  // Direct dispatch and return-site lookup have different access patterns.
+  // The hash table owns entries. The ordered index only sees published
+  // functions and refers to stable addresses across rehashes.
+  std::unordered_map<uint32_t, std::unique_ptr<Entry>> entries_;
+  std::map<uint32_t, Entry*> ready_by_address_;
   // Delete can race a compiler or waiter retaining the original claim.
   std::vector<std::unique_ptr<Entry>> retired_;
 };

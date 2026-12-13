@@ -5,9 +5,31 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import xendroid.compose.core.GpuLiveOption
 
 class InGameMenuStateTest {
     private fun InGameMenuState.on(action: InGameAction) = select(actions().indexOf(action))
+
+    @Test fun smokeComparisonIsSessionOnlyAndScopedToDevilsCartel() {
+        for (dev in listOf(false, true)) {
+            val state = InGameMenuState(page = InGamePage.SYSTEM, developer = dev)
+            val tdc = state.forTitle("454109ab")
+            val row = InGameAction.ARMY_EFFECTS
+            assertFalse(row in state.actions())
+            assertEquals(1, tdc.actions().count { it == row })
+            val selected = tdc.on(row).hide().forTitle("454109AB").show(false)
+            assertEquals(row, selected.action)
+            for (other in listOf(null, "454107F8", "00000000")) {
+                val changed = selected.forTitle(other)
+                assertFalse(row in changed.actions())
+                assertEquals(InGameAction.FPS_LIMIT, changed.action)
+            }
+        }
+        assertTrue(GpuLiveOption.ARMY_EFFECTS.sessionOnly)
+        assertEquals(4, GpuLiveOption.ARMY_EFFECTS.ordinal)
+        assertEquals(0, GpuLiveOption.ASYNC_SKIP_DRAWS.titleOverride("454109AB"))
+        assertTrue(GpuLiveOption.ASYNC_SKIP_DRAWS.titleOverride("454107F8") == null)
+    }
 
     @Test fun reopeningRestoresLastPageWithoutReopeningQuitConfirmation() {
         val session = InGameMenuState().show(pause = true).changePage(-1).on(InGameAction.QUIT).askToQuit()

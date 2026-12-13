@@ -3875,6 +3875,18 @@ void VulkanCommandProcessor::IssueSwap(uint32_t frontbuffer_ptr,
   xe::RecordGuestPresent();
 
   PollDebugPropertyOverrides(*this);
+  // Sample the override once at a guest frame boundary. Leave enabled
+  // quirks and the underlying title configuration untouched.
+  const int32_t effects =
+      LiveOptionValue(LiveOption::kArmyEffects).load(std::memory_order_relaxed);
+  const uint32_t mode = effects >= 0 && effects <= 3 ? uint32_t(effects) : 0;
+  if (mode != army_effects_mode_) {
+    army_effects_mode_ = mode;
+    ++army_window_.mode_changes;
+    XELOGI("ArmyEffects frame={} mode={} hdr={} neutral_ao={}", frame_current_,
+           mode, cvars::vulkan_sanitize_host_7e3_exports && !(mode & 1),
+           cvars::vulkan_army_tdc_neutralize_ssao && !(mode & 2));
+  }
   PollFrameDump();
   ReassertGpuPowerControlIfDue();
 
@@ -8092,7 +8104,8 @@ bool VulkanCommandProcessor::IssueCopy() {
   }
   if (is_scaled && army_frame_.mask != UINT32_MAX) {
     army_frame_.Consume(written_address, written_length);
-  } else if (!is_scaled && cvars::vulkan_army_tdc_neutralize_ssao && written_length) {
+  } else if (!is_scaled && cvars::vulkan_army_tdc_neutralize_ssao &&
+             !(army_effects_mode_ & 2) && written_length) {
     NeutralizeArmyTdcSsao(written_address, written_length);
   }
   ++submission_in_progress_.resolve_count;
@@ -10203,11 +10216,11 @@ bool VulkanCommandProcessor::EndSubmission(bool is_swap) {
              w.first_status, w.first_size, w.cache_only,
              zpd_stats_.same_slot_reuse, zpd_stats_.pool_exhausted);
       XELOGI("ArmyStages frame={} export_us={},{},{},{},{} stalled={} "
-             "watch_hits={} hdr_replace={} blend_alpha={}",
+             "watch_hits={} hdr_replace={} blend_alpha={} mode={} switches={}",
              frame_current_, w.wait_slot_ns[0] / 1000, w.wait_slot_ns[1] / 1000,
              w.wait_slot_ns[2] / 1000, w.wait_slot_ns[3] / 1000,
              w.wait_slot_ns[4] / 1000, w.restarts, w.watch_hits,
-             w.hdr_replaces, w.blend_alpha);
+             w.hdr_replaces, w.blend_alpha, army_effects_mode_, w.mode_changes);
       army_window_ = {};
     }
     army_frame_ = {};
@@ -10891,7 +10904,8 @@ void VulkanCommandProcessor::UpdateSystemConstantValues(
         if (i == 0 && (normalized_color_mask & 0xF)) {
           ++army_window_.hdr_writes;
           const uint32_t blend = regs.values[XE_GPU_REG_RB_BLENDCONTROL0];
-          if (ArmyReplaceRgb(normalized_color_mask, blend)) {
+          if (!(army_effects_mode_ & 1) &&
+              ArmyReplaceRgb(normalized_color_mask, blend)) {
             flags |= SpirvShaderTranslator::kSysFlag_ClampColor0Rgb7e3;
             ++army_window_.hdr_replaces;
           }
@@ -10902,7 +10916,7 @@ void VulkanCommandProcessor::UpdateSystemConstantValues(
         }
       }
     }
-    if (color_infos[0].color_format ==
+    if (!(army_effects_mode_ & 1) && color_infos[0].color_format ==
             xenos::ColorRenderTargetFormat::k_16_16_16_16 &&
         !render_target_cache_->IsFixedRGBA16TruncatedToMinus1To1() &&
         ArmyUsesSourceAlpha(normalized_color_mask,
