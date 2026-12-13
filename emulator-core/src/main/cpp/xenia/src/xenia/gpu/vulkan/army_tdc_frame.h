@@ -82,6 +82,18 @@ constexpr bool ArmyUsesSourceAlpha(uint32_t mask, uint32_t blend) {
   return src == 6 || src == 7 || src == 16 || dst == 6 || dst == 7;
 }
 
+// Session A/B mask. Keep all baseline behavior at mode zero.
+constexpr uint32_t ArmyEffectsMode(int32_t value) {
+  return value >= 0 && value <= 7 ? uint32_t(value) : 0u;
+}
+constexpr bool ArmyAlphaPackEnabled(uint32_t mode) {
+  return !(mode & 4u);
+}
+static_assert(ArmyEffectsMode(-1) == 0 && ArmyEffectsMode(8) == 0);
+static_assert(ArmyEffectsMode(7) == 7);
+static_assert(ArmyAlphaPackEnabled(0) && ArmyAlphaPackEnabled(3));
+static_assert(!ArmyAlphaPackEnabled(4) && !ArmyAlphaPackEnabled(7));
+
 constexpr bool ArmyReplaceAlpha(uint32_t write_mask, uint32_t blend) {
   // RB_BLENDCONTROL: ONE / ADD / ZERO for both RGB and alpha. Ignore
   // reserved bits. A blended source must keep its continuous alpha.
@@ -108,6 +120,7 @@ struct ArmyTdcWindow {
   uint64_t wait_slot_ns[5] = {};
   uint64_t compact_bytes = 0;
   uint64_t wait_ns = 0, export_wait_ns = 0, waits = 0;
+  uint64_t publish_delta_ns = 0;
   uint64_t read_bytes = 0, direct_bytes = 0, changed_bytes = 0;
   uint64_t invalid_ranges = 0, open_exports = 0, older_exports = 0;
 };
