@@ -23,6 +23,7 @@ SOURCE = r"""
 #include <random>
 #include "../base/zephyr_edge30_policy.h"
 #include "vulkan/army_tdc_frame.h"
+using xe::gpu::vulkan::ArmyEarlySubmitDraws;
 
 struct SharedMemory {
   static constexpr uint32_t kBufferSize = 512u * 1024 * 1024;
@@ -66,12 +67,14 @@ int32_t vulkan_submission_gpu_budget_ms = 0;
 bool log_gpu_frame_time_breakdown = false;
 bool vulkan_memexport_range_coherency = true;
 bool vulkan_army_tdc_direct_delta = true;
+int32_t vulkan_army_tdc_first_export_draws = 8;
 bool vulkan_memexport_early_submit = false;
 }
 constexpr int VK_NULL_HANDLE = 0;
 
 struct Tracker {
   xe::gpu::vulkan::ArmyTdcWindow army_window_;
+  xe::gpu::vulkan::ArmyTdcFrame army_frame_;
   RegisterFile regs;
   RegisterFile* register_file_ = &regs;
   SharedMemory memory;
@@ -278,6 +281,8 @@ void CheckEarlySubmission() {
     cvars::vulkan_submission_gpu_budget_ms = 0;
     cvars::log_gpu_frame_time_breakdown = false;
   }
+  // Preserve the existing generic 32-draw regression cases.
+  cvars::vulkan_army_tdc_direct_delta = false;
   Tracker tracker;
   tracker.draws_since_submission_ = 32;
   tracker.memexport_readbacks_in_submission_ = true;
@@ -329,6 +334,38 @@ void CheckEarlySubmission() {
   assert(tracker.memexport_early_submissions_in_frame_ == 0);
   assert(tracker.vk_frame_sync_stats_.memexport_early_submissions == 4);
   assert(tracker.full_waits == 0 && tracker.waited_submission == 0);
+  cvars::vulkan_army_tdc_direct_delta = true;
+
+  // Exercise the extracted production method, not a duplicate policy.
+  for (int limit : {0, 1, 8, 16, 32, 33}) {
+    for (bool already_waited : {false, true}) {
+      for (bool already_submitted : {false, true}) {
+        for (bool army : {false, true}) {
+          cvars::vulkan_army_tdc_direct_delta = army;
+          cvars::vulkan_army_tdc_first_export_draws = limit;
+          const bool first = army && !already_waited && !already_submitted;
+          const uint32_t expected = first && limit >= 1 && limit <= 32
+              ? uint32_t(limit) : 32u;
+          for (uint32_t draws : {expected - 1, expected}) {
+            Tracker candidate;
+            candidate.army_frame_.wait_slot = already_waited ? 1 : 0;
+            candidate.memexport_early_submissions_in_frame_ =
+                already_submitted ? 1 : 0;
+            candidate.memexport_readbacks_in_submission_ = true;
+            candidate.draws_since_submission_ = draws;
+            candidate.MaybeSubmitAfterDraw(0);
+            assert(candidate.submit_attempts == uint32_t(draws == expected));
+            assert(candidate.army_window_.first_early ==
+                   uint32_t(first && draws == expected));
+            assert(candidate.full_waits == 0);
+          }
+        }
+      }
+    }
+  }
+  cvars::vulkan_army_tdc_direct_delta = true;
+  cvars::vulkan_army_tdc_first_export_draws = 8;
+  cvars::vulkan_memexport_early_submit = false;
 }
 
 int main() {
