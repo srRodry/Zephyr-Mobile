@@ -168,6 +168,10 @@
     <string name="menu_army_legacy">108 colors</string>
     <string name="menu_army_occlusion">Game occlusion</string>
     <string name="menu_army_both">108 + game occlusion</string>
+    <string name="menu_army_alpha">HDR · no alpha pack</string>
+    <string name="menu_army_alpha_legacy">108 · no alpha pack</string>
+    <string name="menu_army_alpha_occlusion">Game AO · no alpha pack</string>
+    <string name="menu_army_alpha_both">108 + game AO · no alpha pack</string>
     <string name="menu_army_note">Compare at the same spot after resuming. This setting resets when the game closes.</string>
     <string name="menu_t_shading_rate">Shading rate</string>
     <string name="menu_shading_rate_full">Every pixel</string>
