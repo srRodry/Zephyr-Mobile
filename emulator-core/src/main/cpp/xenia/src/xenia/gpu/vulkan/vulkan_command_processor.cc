@@ -14,6 +14,7 @@
 #include "xenia/gpu/vulkan/vulkan_command_processor.h"
 #include "xenia/gpu/vulkan/constant_delta.h"
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -2367,6 +2368,8 @@ bool VulkanCommandProcessor::SetupContext() {
 void VulkanCommandProcessor::ShutdownContext() {
   army_frame_ = {};
   army_window_ = {};
+  army_intervals_ = {};
+  army_interval_base_ = {};
   army_stalled_submission_ = 0;
   army_tdc_ssao_logged_ = false;
   AwaitAllQueueOperationsCompletion();
@@ -5963,6 +5966,14 @@ bool VulkanCommandProcessor::TryAwaitMemexportReadbacksForRange(
       size > SharedMemory::kBufferSize - base ||
       shared_memory_host_and_edram_descriptor_set_ != VK_NULL_HANDLE) {
     ++army_window_.invalid_ranges;
+    if (!size) {
+      ++army_window_.empty_ranges;
+    } else if (base >= SharedMemory::kBufferSize ||
+               size > SharedMemory::kBufferSize - base) {
+      ++army_window_.outside_ranges;
+    } else {
+      ++army_window_.alias_ranges;
+    }
     ++vk_frame_sync_stats_.memexport_range_fallbacks;
     return false;
   }
@@ -10218,6 +10229,29 @@ bool VulkanCommandProcessor::EndSubmission(bool is_swap) {
     const bool refresh = army_frame_.Refresh(cvars::clear_memory_page_state,
                                              cvars::vulkan_army_tdc_refresh_exports);
     if (refresh) shared_memory_->SetSystemPageBlocksValidWithGpuDataWritten();
+    // Preserve the last combat samples even if the title quits between
+    // full reports. These are command processor intervals, not display FPS.
+    if (cvars::vulkan_army_tdc_direct_delta) {
+      const bool ready = army_intervals_.Record(FrameStatsNow());
+      if (ready) {
+        const auto& w = army_window_;
+        const auto& b = army_interval_base_;
+        auto* ns = army_intervals_.ns;
+        std::sort(ns, ns + 20);
+        XELOGI("ArmyPulse frame={} interval_us_p50={} p95={} max={} "
+               "wait_us={} first_us={} delta_us={} changed={} submits={} "
+               "empty={} outside={} alias={} mode={} timing={}",
+               frame_current_, (ns[9] + ns[10]) / 2000, ns[18] / 1000,
+               ns[19] / 1000, (w.export_wait_ns - b.export_wait_ns) / 1000,
+               (w.wait_slot_ns[0] - b.wait_slot_ns[0]) / 1000,
+               (w.publish_delta_ns - b.publish_delta_ns) / 1000,
+               w.changed_bytes - b.changed_bytes, w.submissions - b.submissions,
+               w.empty_ranges - b.empty_ranges, w.outside_ranges - b.outside_ranges,
+               w.alias_ranges - b.alias_ranges, army_effects_mode_,
+               !cvars::log_gpu_frame_time_breakdown);
+        army_interval_base_ = w;
+      }
+    }
     if ((cvars::vulkan_army_tdc_direct_delta || cvars::vulkan_army_tdc_refresh_exports ||
          cvars::vulkan_army_tdc_neutralize_ssao) &&
         (frame_current_ == 1 || frame_current_ % 120 == 0)) {
@@ -10262,6 +10296,8 @@ bool VulkanCommandProcessor::EndSubmission(bool is_swap) {
              w.first_wait_draws, w.first_wait_lag, w.first_early,
              ArmyEarlySubmitDraws(cvars::vulkan_army_tdc_first_export_draws, true));
       army_window_ = {};
+      army_interval_base_ = {};
+      army_intervals_.count = 0;
     }
     army_frame_ = {};
 

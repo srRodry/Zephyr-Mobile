@@ -3,6 +3,7 @@ on:
   push:
     branches:
       - research/army-particle-reconstruction-20261213
+      - research/zephyr-dashboard-perf
   workflow_dispatch:
 permissions:
   contents: read

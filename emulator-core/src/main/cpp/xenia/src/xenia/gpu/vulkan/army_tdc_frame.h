@@ -32,6 +32,31 @@ inline uint32_t PublishExportDelta(volatile uint8_t* guest,
     if (before_word == after_word) {
       continue;
     }
+#if defined(__GNUC__) && defined(__BYTE_ORDER__) && \
+    __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    if (sparse) {
+      // Mark each nonzero XOR byte in its high bit. The masked addition
+      // cannot carry between lanes (127 + 127 <= 254). Use the loaded
+      // snapshot even for mixed words, avoiding another mapped GPU read.
+      constexpr uint64_t low = 0x7F7F7F7F7F7F7F7Full;
+      const uint64_t diff = before_word ^ after_word;
+      uint64_t lanes = (((diff & low) + low) | diff) & ~low;
+      if (lanes == ~low) {
+        for (unsigned j = 0; j < 8; ++j) {
+          guest[offset - 8 + j] = uint8_t(after_word >> (8 * j));
+        }
+        changed += 8;
+      } else {
+        while (lanes) {
+          const unsigned j = unsigned(__builtin_ctzll(lanes)) >> 3;
+          guest[offset - 8 + j] = uint8_t(after_word >> (8 * j));
+          ++changed;
+          lanes &= lanes - 1;
+        }
+      }
+      continue;
+    }
+#endif
     for (uint32_t j = offset - 8; j < offset; ++j) {
       if (before[j] != after[j]) {
         guest[j] = after[j];
@@ -128,6 +153,26 @@ constexpr uint32_t ArmyRestartLimit(uint32_t configured, uint64_t submission,
              : configured;
 }
 
+// Per-session interval clock. Separate from the 120-frame rolling counters.
+struct ArmyFrameIntervals {
+  uint64_t previous = 0;
+  uint64_t ns[20] = {};
+  unsigned count = 0;
+
+  bool Record(uint64_t now) {
+    if (!previous || now <= previous) {
+      previous = now;
+      count = 0;
+      return false;
+    }
+    ns[count++] = now - previous;
+    previous = now;
+    if (count < 20) return false;
+    count = 0;
+    return true;
+  }
+};
+
 struct ArmyTdcWindow {
   uint32_t submissions = 0, early = 0, compact = 0, cpu_seen = 0;
   uint32_t compact_copies = 0, hdr_writes = 0, alpha_packs = 0;
@@ -141,6 +186,7 @@ struct ArmyTdcWindow {
   uint64_t first_wait_draws = 0, first_wait_lag = 0;
   uint32_t first_wait_count = 0, first_early = 0;
   uint64_t read_bytes = 0, direct_bytes = 0, changed_bytes = 0;
+  uint32_t empty_ranges = 0, outside_ranges = 0, alias_ranges = 0;
   uint64_t invalid_ranges = 0, open_exports = 0, older_exports = 0;
 };
 

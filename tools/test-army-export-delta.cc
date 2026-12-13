@@ -38,6 +38,33 @@ int main() {
       }
     }
   }
+  // Every lane mask, including low and high bits, with surrounding canaries.
+  for (unsigned mask = 0; mask < 256; ++mask) {
+    for (unsigned diff = 1; diff <= 255; ++diff) {
+      uint8_t before[8] = {}, after[8] = {}, guest[10];
+      std::memset(guest, 0x5A, sizeof(guest));
+      unsigned count = 0;
+      for (unsigned j = 0; j < 8; ++j) {
+        if (mask & (1u << j)) {
+          after[j] = uint8_t(diff);
+          ++count;
+        }
+      }
+      assert(PublishExportDelta(guest + 1, before, after, 8, true) == count);
+      assert(guest[0] == 0x5A && guest[9] == 0x5A);
+      for (unsigned j = 0; j < 8; ++j) {
+        assert(guest[j + 1] == (after[j] ? after[j] : 0x5A));
+      }
+      ++tests;
+    }
+  }
+  ArmyFrameIntervals clock;
+  assert(!clock.Record(100));
+  for (unsigned i = 1; i <= 240; ++i) {
+    assert(clock.Record(100 + 7 * i) == (i % 20 == 0));
+    assert(clock.ns[(i - 1) % 20] == 7);
+  }
+  assert(!clock.Record(42) && !clock.count);
   for (int mode = -1; mode <= 8; ++mode) {
     const uint32_t expected = mode >= 0 && mode <= 7 ? uint32_t(mode) : 0;
     assert(ArmyEffectsMode(mode) == expected);
