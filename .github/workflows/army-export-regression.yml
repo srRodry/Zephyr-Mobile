@@ -1,0 +1,18 @@
+name: Army export regression
+on:
+  push:
+    branches:
+      - research/army-particle-reconstruction-20261213
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native-export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile and run actual production helper
+        run: |
+          g++ -std=c++17 -O2 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer tools/test-army-export-delta.cc -o /tmp/army-delta
+          /tmp/army-delta
