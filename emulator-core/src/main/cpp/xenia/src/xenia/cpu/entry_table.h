@@ -10,11 +10,13 @@
 #ifndef XENIA_CPU_ENTRY_TABLE_H_
 #define XENIA_CPU_ENTRY_TABLE_H_
 
-#include <unordered_map>
+#include <condition_variable>
+#include <cstdint>
+#include <map>
+#include <memory>
+#include <mutex>
 #include <vector>
 
-#include "xenia/base/mutex.h"
-#include "xenia/base/split_map.h"
 namespace xe {
 namespace cpu {
 
@@ -41,15 +43,23 @@ class EntryTable {
 
   Entry* Get(uint32_t address);
   Entry::Status GetOrCreate(uint32_t address, Entry** out_entry);
+  // Finish the sole compile claim. A ready entry is immutable, including
+  // its code pointer and end address. A removed claim cannot be published.
+  bool Publish(Entry* entry, Function* function, uint32_t end_address);
   void Delete(uint32_t address);
 
   std::vector<Function*> FindWithAddress(uint32_t address);
 
  private:
-  xe::global_critical_region global_critical_region_;
-  // TODO(benvanik): replace with a better data structure.
-  xe::split_map<uint32_t, Entry*> map_;
-  // std::unordered_map<uint32_t, Entry*> map_;
+  // No lock shared with the audio, GPU, or guest scheduler. Never enter
+  // another subsystem while holding this mutex.
+  std::mutex mutex_;
+  std::condition_variable changed_;
+  uint32_t waiters_ = 0;
+  uint32_t max_span_ = 0;
+  std::map<uint32_t, std::unique_ptr<Entry>> entries_;
+  // Delete can race a compiler or waiter retaining the original claim.
+  std::vector<std::unique_ptr<Entry>> retired_;
 };
 
 }  // namespace cpu

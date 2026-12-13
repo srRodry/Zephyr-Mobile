@@ -13,6 +13,10 @@ import re
 import subprocess
 
 SOURCES = (
+    'emulator-core/src/main/cpp/xenia/src/xenia/cpu/entry_table.cc',
+    'emulator-core/src/main/cpp/xenia/src/xenia/cpu/processor.cc',
+    'emulator-core/src/main/cpp/xenia/src/xenia/cpu/backend/a64/a64_backend.cc',
+    'emulator-core/src/main/cpp/xenia/src/xenia/gpu/spirv_shader_translator_rb.cc',
     'emulator-core/src/main/cpp/xenia/src/xenia/gpu/command_processor.cc',
     'emulator-core/src/main/cpp/xenia/src/xenia/base/logging.cc',
     'emulator-core/src/main/cpp/xenia/src/xenia/kernel/kernel_state.cc',

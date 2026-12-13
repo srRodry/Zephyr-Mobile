@@ -191,6 +191,8 @@ class SpirvShaderTranslator : public ShaderTranslator {
     // Four consecutive bits, one for each host 7e3 color attachment.
     kSysFlag_SanitizeColor0Float7e3_Shift,
     kSysFlag_PackColor0Alpha2_Shift = kSysFlag_SanitizeColor0Float7e3_Shift + 4,
+    kSysFlag_ClampColor0Rgb7e3_Shift,
+    kSysFlag_RestoreColor0BlendAlpha_Shift,
     kSysFlag_Count,
 
     // For HostVertexShaderType kVertex, if fullDrawIndexUint32 is not
@@ -233,6 +235,8 @@ class SpirvShaderTranslator : public ShaderTranslator {
     kSysFlag_SanitizeColor0Float7e3 =
         1u << kSysFlag_SanitizeColor0Float7e3_Shift,
     kSysFlag_PackColor0Alpha2 = 1u << kSysFlag_PackColor0Alpha2_Shift,
+    kSysFlag_ClampColor0Rgb7e3 = 1u << kSysFlag_ClampColor0Rgb7e3_Shift,
+    kSysFlag_RestoreColor0BlendAlpha = 1u << kSysFlag_RestoreColor0BlendAlpha_Shift,
   };
   static_assert(kSysFlag_Count <= 32, "Too many flags in the system constants");
 
@@ -360,7 +364,9 @@ class SpirvShaderTranslator : public ShaderTranslator {
     // to turn normalized host samples back into guest integer values.
     // bits 0:3 = component_bits - 1
     // bit 4 = signed.
-    // Zero means no scale.
+    // bit 5 = unsigned biased. Four 6-bit lanes occupy bits 0..23.
+    // Bits 24..27 mark fractional UNORM8 channels for the PS. The low
+    // 24 bits alone indicate whether integer scaling is needed.
     // Appended at the very tail (std140 uint4 [35]) so it disturbs neither the
     // xenos_draw.glsli tessellation offsets nor the interpreter [34] slot.
     uint32_t texture_integer_scale_bits[32];

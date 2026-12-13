@@ -14,8 +14,12 @@ fetch = (base / 'xenia/gpu/spirv_shader_translator_fetch.cc').read_text()
 mask = fetch.index('if (is_pixel_shader() && cvars::spirv_texture_unorm8_precision)')
 assert fetch.index('result[result_component_index] = sign_phi_op->getResultId()') < mask
 scale = fetch.index('if (cvars::texture_integer_num_format)', mask)
-for guard in ('fractional_fetch', 'TextureSign::kUnsigned)', '0xFFFFFF00u', 'swizzled_signs[component]'):
+for guard in ('24 + component', '0xFFFFFF00u', 'sample_flags'):
     assert guard in fetch[mask:scale]
+assert '0x00FFFFFFu' in fetch[scale:scale + 500]
+assert fetch.count('kSystemConstantTextureIntegerScaleBits') == 1
+command = (base / 'xenia/gpu/vulkan/vulkan_command_processor.cc').read_text()
+assert 'uint32_t(fetch.format), fetch.num_format, texture_signs' in command
 config = (base / 'xenia/config.cc').read_text()
 load = config.split('uint32_t LoadGameConfigForFile(', 1)[1].split('// Writes a temporary', 1)[0]
 assert load.index('xe::game_quirks::Apply(title_id)') < load.index('const auto config = ParseConfig(game_config_path)')
@@ -79,6 +83,38 @@ int main() {
    }
  }
  using xe::gpu::vulkan::ArmyReplaceAlpha;
+ using xe::gpu::vulkan::ArmyReplaceRgb;
+ using xe::gpu::vulkan::ArmyUsesSourceAlpha;
+ using xe::gpu::vulkan::ArmyPrecisionFlags;
+ using xe::gpu::vulkan::ArmyRestartLimit;
+ for (uint32_t fmt=0; fmt<64; ++fmt) {
+   for (uint32_t signs=0; signs<256; ++signs) {
+     for (int integer=0; integer<2; ++integer) {
+       const uint32_t flags=ArmyPrecisionFlags(fmt,integer,signs);
+       assert(!(flags & 0xf0ffffff));
+       for (unsigned i=0;i<4;++i) {
+         bool old=!integer && (fmt==2 || fmt==6 || fmt==8 || fmt==9 ||
+                               fmt==10 || fmt==14) && ((signs>>(2*i))&3)==0;
+         assert(bool(flags & (1u << (24+i)))==old);
+       }
+     }
+   }
+ }
+ for (unsigned mask = 0; mask < 16; ++mask) {
+   for (unsigned blend = 0; blend < 8192; ++blend) {
+     auto src = blend%32, dst = blend/256;
+     bool use = (mask & 7) && !(mask & 8) &&
+       (src==6 || src==7 || src==16 || dst==6 || dst==7);
+     assert(ArmyUsesSourceAlpha(mask,blend | 0x00010000)==use);
+     assert(ArmyReplaceRgb(mask,blend | 0x00010000)==bool((mask & 7) && blend==1));
+   }
+ }
+ assert(ArmyRestartLimit(192,33,33,33)==64);
+ assert(ArmyRestartLimit(192,34,33,33)==192);
+ assert(ArmyRestartLimit(192,33,33,32)==192);
+ assert(ArmyRestartLimit(192,0,0,0)==192);
+ assert(ArmyRestartLimit(32,33,33,33)==32);
+ assert(ArmyRestartLimit(0,33,33,33)==0);
  using xe::gpu::vulkan::ArmyWatchCompactResolve;
  // No RGB-only draws, or blends using the unrounded alpha as a factor.
  for (unsigned mask = 0; mask < 256; ++mask) {

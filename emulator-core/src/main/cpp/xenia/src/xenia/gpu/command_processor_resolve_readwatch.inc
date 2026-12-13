@@ -47,8 +47,9 @@ void MarkResolvePagesRead(uint32_t physical_address, uint32_t length) {
   if (first_page >= page_count) {
     return;
   }
-  uint32_t last_page =
-      std::min((physical_address + length - 1) >> 12, page_count - 1);
+  const uint32_t last_page =
+      (physical_address +
+       std::min(length, SharedMemory::kBufferSize - physical_address) - 1) >> 12;
   for (uint32_t page = first_page; page <= last_page; ++page) {
     resolve_read_pages_[page >> 6].fetch_or(uint64_t(1) << (page & 63),
                                             std::memory_order_relaxed);
@@ -61,17 +62,17 @@ bool AnyResolvePageRead(uint32_t base, uint32_t length) const {
   if (!resolve_read_pages_ || !length) {
     return false;
   }
-  const uint32_t page_count = SharedMemory::kBufferSize >> 12;
-  uint32_t first_page = base >> 12;
-  if (first_page >= page_count) {
-    return false;
-  }
-  uint32_t last_page = std::min((base + length - 1) >> 12, page_count - 1);
-  for (uint32_t page = first_page; page <= last_page; ++page) {
-    if (resolve_read_pages_[page >> 6].load(std::memory_order_relaxed) &
-        (uint64_t(1) << (page & 63))) {
-      return true;
-    }
+  if (base >= SharedMemory::kBufferSize) return false;
+  // A 256 KiB target spans at most two bitmap words, even unaligned.
+  // Load each word once. Keep the callbacks and per-page granularity.
+  const uint32_t first = base >> 12;
+  const uint32_t last =
+      (base + std::min(length, SharedMemory::kBufferSize - base) - 1) >> 12;
+  for (uint32_t i = first >> 6; i <= (last >> 6); ++i) {
+    uint64_t bits = resolve_read_pages_[i].load(std::memory_order_relaxed);
+    if (i == (first >> 6)) bits &= UINT64_MAX << (first & 63);
+    if (i == (last >> 6)) bits &= UINT64_MAX >> (63 - (last & 63));
+    if (bits) return true;
   }
   return false;
 }

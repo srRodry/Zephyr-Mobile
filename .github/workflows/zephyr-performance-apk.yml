@@ -172,6 +172,8 @@ jobs:
         python3 tools/test-shared-page-refresh.py
         python3 tools/test-memexport-page-bitmap.py
         python3 tools/test-army-quirk.py
+        python3 tools/test-jit-publication.py
+        python3 tools/test-resolve-read-watch.py
         python3 tools/test-vulkan-resolve-formats.py
         python3 tools/test-edge30-policy.py
         python3 tools/test-scheduler-phase-stats.py
@@ -395,9 +397,12 @@ jobs:
                     'Vulkan|vulkan_memexport_range_coherency': True,
                     'Vulkan|vulkan_memexport_early_submit': True,
                     'Vulkan|vulkan_log_slow_submission_ms': 0,
-                    'GPU|vulkan_drained_submission_window': 1,
+                    'Vulkan|vulkan_army_tdc_direct_delta': True,
+                    'GPU|occlusion_query': 'fast',
+                    'GPU|vulkan_drained_submission_window': 16,
+                    'GPU|vulkan_drained_submission_draws': 192,
                     'Vulkan|vulkan_frame_sync_callsite_stats': False,
-                    'GPU|log_gpu_frame_time_breakdown': True,
+                    'GPU|log_gpu_frame_time_breakdown': False,
                     'GPU|log_gpu_frame_time_breakdown_passes': False,
                 },
             },

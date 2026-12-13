@@ -1334,6 +1334,24 @@ void SpirvShaderTranslator::CompleteFragmentShaderInMain() {
       if (var_color != spv::NoResult && out_color != spv::NoResult) {
         spv::Id color = builder_->createLoad(var_color, spv::NoPrecision);
 
+        if (color_target_index == 0 && cvars::vulkan_sanitize_host_7e3_exports) {
+          // The host SNORM16 storage correction divides all four lanes by
+          // 32. Undo only that correction on a non-stored alpha used as a
+          // source factor, before either MIN/MAX emulation or host blending.
+          const spv::Id restore = builder_->createBinOp(
+              spv::OpINotEqual, type_bool_,
+              builder_->createBinOp(
+                  spv::OpBitwiseAnd, type_uint_, main_system_constant_flags_,
+                  builder_->makeUintConstant(kSysFlag_RestoreColor0BlendAlpha)),
+              const_uint_0_);
+          const spv::Id a = builder_->createCompositeExtract(color, type_float_, 3);
+          const spv::Id restored = builder_->createTriOp(
+              spv::OpSelect, type_float_, restore,
+              builder_->createBinOp(spv::OpFMul, type_float_, a,
+                                    builder_->makeFloatConstant(32.0f)), a);
+          color = builder_->createCompositeInsert(restored, color, type_float4_, 3);
+        }
+
         // For RT0, apply pre-multiply by source blend factor if needed for
         // MIN/MAX blend emulation (since Vulkan/D3D12 ignores blend factors
         // for MIN/MAX but Xbox 360 applies them).
@@ -1533,9 +1551,27 @@ void SpirvShaderTranslator::CompleteFragmentShaderInMain() {
           const spv::Id finite_replacement = builder_->createTriOp(
               spv::OpSelect, type_float4_, positive_infinity, maximum,
               const_float4_0_);
-          const spv::Id sanitized = builder_->createTriOp(
+          spv::Id sanitized = builder_->createTriOp(
               spv::OpSelect, type_float4_, non_finite, finite_replacement,
               color);
+          if (color_target_index == 0) {
+            // The backing FP16 attachment can retain negative and oversized
+            // finite values that a real unsigned 7e3 target cannot contain.
+            const spv::Id replace = builder_->createBinOp(
+                spv::OpINotEqual, type_bool_,
+                builder_->createBinOp(
+                    spv::OpBitwiseAnd, type_uint_, main_system_constant_flags_,
+                    builder_->makeUintConstant(kSysFlag_ClampColor0Rgb7e3)),
+                const_uint_0_);
+            const spv::Id bounded = builder_->createTriBuiltinCall(
+                type_float4_, ext_inst_glsl_std_450_, GLSLstd450FClamp,
+                sanitized, const_float4_0_, maximum);
+            id_vector_temp_.assign(4, replace);
+            const spv::Id replace4 = builder_->createCompositeConstruct(
+                type_bool4_, id_vector_temp_);
+            sanitized = builder_->createTriOp(
+                spv::OpSelect, type_float4_, replace4, bounded, sanitized);
+          }
           // Host RGBA16F has no fixed-point alpha clamp. Xenos 7e3 uses
           // UNORM2 alpha: clamp before host blending, but round only when
           // RT0 replaces its destination and no blend uses the source.

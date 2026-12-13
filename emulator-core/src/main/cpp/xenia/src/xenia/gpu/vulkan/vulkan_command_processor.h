@@ -1638,6 +1638,7 @@ class VulkanCommandProcessor final : public CommandProcessor {
   // (filled from 0 by the exports since it was last empty).
   ArmyTdcFrame army_frame_;
   ArmyTdcWindow army_window_;
+  uint64_t army_stalled_submission_ = 0;
   bool army_tdc_ssao_logged_ = false;
 
   struct PendingMemexportReadback {

@@ -105,6 +105,7 @@ DECLARE_bool(transfer_cleared_sources_as_clears);
 DECLARE_bool(host_alpha_to_coverage);
 DECLARE_bool(memexport_enable);
 DECLARE_bool(spirv_texture_sign_specialization);
+DECLARE_bool(spirv_texture_unorm8_precision);
 DECLARE_bool(spirv_texture_sign_specialization_used);
 DECLARE_bool(spirv_texture_fetch_constants_decoded);
 DECLARE_bool(spirv_texture_exp_adjust_specialization);
@@ -2358,6 +2359,7 @@ bool VulkanCommandProcessor::SetupContext() {
 void VulkanCommandProcessor::ShutdownContext() {
   army_frame_ = {};
   army_window_ = {};
+  army_stalled_submission_ = 0;
   army_tdc_ssao_logged_ = false;
   AwaitAllQueueOperationsCompletion();
 
@@ -7714,11 +7716,16 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
                  uint32_t(std::max(0.0f, dynamic_viewport_.y +
                                              std::abs(dynamic_viewport_.height))));
   }
-  const uint32_t submission_draws = xe::edge30::SubmissionDrawLimit(
+  uint32_t submission_draws = xe::edge30::SubmissionDrawLimit(
       cvars::vulkan_mid_frame_submission_draws,
       cvars::vulkan_drained_submission_draws,
       cvars::vulkan_drained_submission_window, GetCurrentSubmission(),
       drained_submission_);
+  if (army_stalled_submission_ && cvars::vulkan_drained_submission_draws > 0 &&
+      cvars::vulkan_drained_submission_window > 0) {
+    submission_draws = ArmyRestartLimit(submission_draws, GetCurrentSubmission(),
+                                        drained_submission_, army_stalled_submission_);
+  }
   const uint32_t driver_limit = driver_submission_draw_limit_;
   MaybeSubmitAfterDraw(driver_limit
                            ? (submission_draws
@@ -8118,16 +8125,20 @@ bool VulkanCommandProcessor::IssueCopy() {
     if (cvars::vulkan_army_tdc_selective_resolve_readback &&
         format != xenos::TextureFormat::k_32_32_32_32_FLOAT &&
         surface_bits > 16 * 1024 * 8) {
-      // 107 discarded every such resolve before consulting the read watch.
-      // Keep the old fast exit until the CPU actually accesses a page.
+      // The 108 trace observed over 100k compact resolves without a
+      // consumer. Avoid a physical heap lock and page walk on every hit.
+      // An actual copy still revalidates residency in the common path.
       if (ArmyWatchCompactResolve(surface_bits, written_length, is_scaled,
                                   shared_memory_->IsHostMapped(),
-                                  cvars::readback_resolve_uma_read_watch) &&
-          IsResolveDestinationResident(written_address, written_length)) {
+                                  cvars::readback_resolve_uma_read_watch)) {
         ++army_window_.compact;
         const uint64_t key =
             MakeReadbackResolveKey(written_address, written_length);
-        TryArmResolveReadWatch(key, written_address, written_length);
+        if (resolve_armed_keys_.count(key)) {
+          ++army_window_.watch_hits;
+        } else if (IsResolveDestinationResident(written_address, written_length)) {
+          TryArmResolveReadWatch(key, written_address, written_length);
+        }
         compact_readback = AnyResolvePageRead(written_address, written_length);
         if (compact_readback) ++army_window_.cpu_seen;
       }
@@ -9413,7 +9424,15 @@ void VulkanCommandProcessor::CheckSubmissionCompletionAndDeviceLoss(
     const uint64_t elapsed = FrameStatsNow() - begin;
     army_window_.wait_ns += elapsed;
     ++army_window_.waits;
-    if (memexport_await_reason_) army_window_.export_wait_ns += elapsed;
+    if (memexport_await_reason_) {
+      army_window_.export_wait_ns += elapsed;
+      army_window_.wait_slot_ns[std::min(army_frame_.wait_slot++, 4u)] += elapsed;
+      if (elapsed >= 2000000u && !submission_open_ &&
+          GetCompletedSubmission() + 1 >= GetCurrentSubmission()) {
+        army_stalled_submission_ = GetCurrentSubmission();
+        ++army_window_.restarts;
+      }
+    }
   } else {
     completion_timeline_.AwaitSubmissionAndUpdateCompleted(await_submission);
   }
@@ -10183,6 +10202,12 @@ bool VulkanCommandProcessor::EndSubmission(bool is_swap) {
              w.compact_copies, w.compact_bytes, w.hdr_writes, w.alpha_packs,
              w.first_status, w.first_size, w.cache_only,
              zpd_stats_.same_slot_reuse, zpd_stats_.pool_exhausted);
+      XELOGI("ArmyStages frame={} export_us={},{},{},{},{} stalled={} "
+             "watch_hits={} hdr_replace={} blend_alpha={}",
+             frame_current_, w.wait_slot_ns[0] / 1000, w.wait_slot_ns[1] / 1000,
+             w.wait_slot_ns[2] / 1000, w.wait_slot_ns[3] / 1000,
+             w.wait_slot_ns[4] / 1000, w.restarts, w.watch_hits,
+             w.hdr_replaces, w.blend_alpha);
       army_window_ = {};
     }
     army_frame_ = {};
@@ -10865,13 +10890,25 @@ void VulkanCommandProcessor::UpdateSystemConstantValues(
         flags |= SpirvShaderTranslator::kSysFlag_SanitizeColor0Float7e3 << i;
         if (i == 0 && (normalized_color_mask & 0xF)) {
           ++army_window_.hdr_writes;
-          if (ArmyReplaceAlpha(normalized_color_mask,
-                               regs.values[XE_GPU_REG_RB_BLENDCONTROL0])) {
+          const uint32_t blend = regs.values[XE_GPU_REG_RB_BLENDCONTROL0];
+          if (ArmyReplaceRgb(normalized_color_mask, blend)) {
+            flags |= SpirvShaderTranslator::kSysFlag_ClampColor0Rgb7e3;
+            ++army_window_.hdr_replaces;
+          }
+          if (ArmyReplaceAlpha(normalized_color_mask, blend)) {
             flags |= SpirvShaderTranslator::kSysFlag_PackColor0Alpha2;
             ++army_window_.alpha_packs;
           }
         }
       }
+    }
+    if (color_infos[0].color_format ==
+            xenos::ColorRenderTargetFormat::k_16_16_16_16 &&
+        !render_target_cache_->IsFixedRGBA16TruncatedToMinus1To1() &&
+        ArmyUsesSourceAlpha(normalized_color_mask,
+                            regs.values[XE_GPU_REG_RB_BLENDCONTROL0])) {
+      flags |= SpirvShaderTranslator::kSysFlag_RestoreColor0BlendAlpha;
+      ++army_window_.blend_alpha;
     }
   }
   if (edram_fragment_shader_interlock) {
@@ -11063,6 +11100,18 @@ void VulkanCommandProcessor::UpdateSystemConstantValues(
           (texture_signs_uint & ~texture_signs_mask) | texture_signs_shifted;
       uint32_t texture_integer_scale_bits =
           texture_cache_->GetActiveIntegerScaleBits(texture_index);
+      if (cvars::spirv_texture_unorm8_precision) {
+        static_assert(uint32_t(xenos::TextureFormat::k_8) == 2 &&
+                      uint32_t(xenos::TextureFormat::k_8_8_8_8) == 6 &&
+                      uint32_t(xenos::TextureFormat::k_8_A) == 8 &&
+                      uint32_t(xenos::TextureFormat::k_8_B) == 9 &&
+                      uint32_t(xenos::TextureFormat::k_8_8) == 10 &&
+                      uint32_t(xenos::TextureFormat::k_8_8_8_8_A) == 14 &&
+                      uint32_t(xenos::TextureSign::kUnsigned) == 0);
+        const auto fetch = regs.GetTextureFetch(texture_index);
+        texture_integer_scale_bits |= ArmyPrecisionFlags(
+            uint32_t(fetch.format), fetch.num_format, texture_signs);
+      }
       dirty |= system_constants_.texture_integer_scale_bits[texture_index] !=
                texture_integer_scale_bits;
       system_constants_.texture_integer_scale_bits[texture_index] =

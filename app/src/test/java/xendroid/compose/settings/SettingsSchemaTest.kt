@@ -10,6 +10,20 @@ import xendroid.compose.settings.SettingsSchema
 
 /** Schema-integrity checks (no emulator / JNI needed). */
 class SettingsSchemaTest {
+    @Test fun gameIndex_ignores_zero_id_invalid_names_and_directories() {
+        val dir = java.nio.file.Files.createTempDirectory("game-index").toFile()
+        try {
+            assertTrue(GameOverridesIndex.titleIds(dir.resolve("missing")).isEmpty())
+            for (id in listOf("454109AB", "00000000", "BAD", "41560815", "GGGGGGGG")) {
+                dir.resolve("$id.config.toml").createNewFile()
+            }
+            dir.resolve("DEADC0DE.config.toml").mkdir()
+            assertEquals(listOf("41560815", "454109AB"), GameOverridesIndex.titleIds(dir))
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
 
     private val all = SettingsSchema.allSettings
 

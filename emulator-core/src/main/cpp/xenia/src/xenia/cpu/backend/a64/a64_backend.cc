@@ -788,14 +788,17 @@ uint64_t ResolveFunction(void* raw_context, uint64_t target_address) {
 
   auto fn = thread_state->processor()->ResolveFunction(
       static_cast<uint32_t>(target_address));
-  if (!fn) {
-    // Unresolvable — return 0 which will fault.
-    return 0;
-  }
-
-  auto guest_fn = static_cast<GuestFunction*>(fn);
-  auto code = guest_fn->machine_code();
+  auto code = fn && fn->is_guest()
+                  ? static_cast<GuestFunction*>(fn)->machine_code()
+                  : nullptr;
   if (!code) {
+    // A BRK in the resolver has no ELF frame and no longer holds w16.
+    // Preserve the guest address. Do not silently skip an unresolved call.
+    XELOGE("A64 resolve failed: target={:08X} lr={:08X} sp={:08X} "
+           "function={} guest={}",
+           uint32_t(target_address), uint32_t(guest_context->lr),
+           uint32_t(guest_context->r[1]), bool(fn), fn && fn->is_guest());
+    xe::FlushLog();
     return 0;
   }
   return reinterpret_cast<uint64_t>(code);

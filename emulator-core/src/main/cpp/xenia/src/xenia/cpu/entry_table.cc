@@ -9,101 +9,89 @@
 
 #include "xenia/cpu/entry_table.h"
 
-#include "xenia/base/profiling.h"
-#include "xenia/base/threading.h"
+#include <algorithm>
+#include <utility>
 
 namespace xe {
 namespace cpu {
 
 EntryTable::EntryTable() = default;
-
-EntryTable::~EntryTable() {
-  auto global_lock = global_critical_region_.Acquire();
-  for (auto it : map_.Values()) {
-    Entry* entry = it;
-    delete entry;
-  }
-}
+EntryTable::~EntryTable() = default;
 
 Entry* EntryTable::Get(uint32_t address) {
-  auto global_lock = global_critical_region_.Acquire();
-  uint32_t idx = map_.IndexForKey(address);
-  if (idx == map_.size() || *map_.KeyAt(idx) != address) {
+  std::lock_guard lock(mutex_);
+  const auto it = entries_.find(address);
+  if (it == entries_.end() || it->second->status != Entry::STATUS_READY) {
     return nullptr;
   }
-  Entry* entry = *map_.ValueAt(idx);
-  if (entry) {
-    // TODO(benvanik): wait if needed?
-    if (entry->status != Entry::STATUS_READY) {
-      entry = nullptr;
-    }
-  }
-  return entry;
+  return it->second.get();
 }
 
 Entry::Status EntryTable::GetOrCreate(uint32_t address, Entry** out_entry) {
-  // TODO(benvanik): replace with a map with wait-free for find.
-  // https://github.com/facebook/folly/blob/master/folly/AtomicHashMap.h
-
-  auto global_lock = global_critical_region_.Acquire();
-
-  uint32_t idx = map_.IndexForKey(address);
-
-  Entry* entry = idx != map_.size() && *map_.KeyAt(idx) == address
-                     ? *map_.ValueAt(idx)
-                     : nullptr;
-  Entry::Status status;
-  if (entry) {
-    // If we aren't ready yet spin and wait.
-    if (entry->status == Entry::STATUS_COMPILING) {
-      // chrispy: i think this is dead code, if we are compiling we're holding
-      // the global lock, arent we? so we wouldnt be executing here
-      // Still compiling, so spin.
-      do {
-        global_lock.unlock();
-        // TODO(benvanik): sleep for less time?
-        xe::threading::Sleep(std::chrono::microseconds(10));
-        global_lock.lock();
-      } while (entry->status == Entry::STATUS_COMPILING);
-    }
-    status = entry->status;
-  } else {
-    // Create and return for initialization.
-    entry = new Entry();
-    entry->address = address;
-    entry->end_address = 0;
-    entry->status = Entry::STATUS_COMPILING;
-    entry->function = 0;
-    map_.InsertAt(address, entry, idx);
-    // map_[address] = entry;
-    status = Entry::STATUS_NEW;
+  std::unique_lock lock(mutex_);
+  auto [it, inserted] = entries_.try_emplace(address);
+  if (inserted) {
+    it->second = std::make_unique<Entry>(
+        Entry{address, 0, Entry::STATUS_COMPILING, nullptr});
+    *out_entry = it->second.get();
+    return Entry::STATUS_NEW;
   }
-  global_lock.unlock();
+  Entry* entry = it->second.get();
   *out_entry = entry;
-  return status;
+  if (entry->status == Entry::STATUS_COMPILING) {
+    ++waiters_;
+    changed_.wait(lock, [entry] {
+      return entry->status != Entry::STATUS_COMPILING;
+    });
+    --waiters_;
+  }
+  return entry->status;
+}
+
+bool EntryTable::Publish(Entry* entry, Function* function,
+                         uint32_t end_address) {
+  std::unique_lock lock(mutex_);
+  if (entry->status != Entry::STATUS_COMPILING) {
+    return false;
+  }
+  entry->function = function;
+  entry->end_address = end_address;
+  if (function && end_address >= entry->address) {
+    max_span_ = std::max(max_span_, end_address - entry->address);
+  }
+  entry->status = function ? Entry::STATUS_READY : Entry::STATUS_FAILED;
+  const bool notify = waiters_ != 0;
+  lock.unlock();
+  if (notify) changed_.notify_all();
+  return function != nullptr;
 }
 
 void EntryTable::Delete(uint32_t address) {
-  auto global_lock = global_critical_region_.Acquire();
-  // doesnt this leak memory by not deleting the entry?
-  uint32_t idx = map_.IndexForKey(address);
-  if (idx != map_.size() && *map_.KeyAt(idx) == address) {
-    map_.EraseAt(idx);
-  }
+  std::unique_lock lock(mutex_);
+  auto it = entries_.find(address);
+  if (it == entries_.end()) return;
+  const bool compiling = it->second->status == Entry::STATUS_COMPILING;
+  if (compiling) it->second->status = Entry::STATUS_FAILED;
+  retired_.push_back(std::move(it->second));
+  entries_.erase(it);
+  lock.unlock();
+  if (compiling) changed_.notify_all();
 }
 
 std::vector<Function*> EntryTable::FindWithAddress(uint32_t address) {
-  auto global_lock = global_critical_region_.Acquire();
-  std::vector<Function*> fns;
-  for (auto& it : map_.Values()) {
-    Entry* entry = it;
-    if (address >= entry->address && address <= entry->end_address) {
-      if (entry->status == Entry::STATUS_READY) {
-        fns.push_back(entry->function);
-      }
+  std::lock_guard lock(mutex_);
+  std::vector<Function*> functions;
+  // Overlapping entry points are valid. Preserve ascending search order
+  // for longjmp while avoiding a full scan for each return site.
+  const uint32_t low = address > max_span_ ? address - max_span_ : 0;
+  for (auto it = entries_.lower_bound(low);
+       it != entries_.end() && it->first <= address; ++it) {
+    const Entry& entry = *it->second;
+    if (entry.status == Entry::STATUS_READY && address <= entry.end_address) {
+      functions.push_back(entry.function);
     }
   }
-  return fns;
+  return functions;
 }
 }  // namespace cpu
 }  // namespace xe

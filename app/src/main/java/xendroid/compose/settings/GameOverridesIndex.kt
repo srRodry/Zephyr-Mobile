@@ -8,8 +8,7 @@ package xendroid.compose.settings
 class GameOverridesIndex(private val store: ConfigStore) {
     /** Title ID to its own values (key to raw), for every game file with at least one. */
     fun read(): Map<String, Map<String, String>> {
-        val dir = store.perGameConfigFile("00000000").parentFile ?: return emptyMap()
-        val titles = dir.listFiles().orEmpty().mapNotNull { FILE.matchEntire(it.name)?.groupValues?.get(1) }.sorted()
+        val titles = titleIds(store.perGameConfigDirectory())
         return titles.associateWith { id ->
             runCatching {
                 val handle = store.openGameConfig(id)
@@ -22,6 +21,13 @@ class GameOverridesIndex(private val store: ConfigStore) {
 
     companion object {
         private val FILE = Regex("([0-9A-F]{8})\\.config\\.toml")
+
+        internal fun titleIds(directory: java.io.File): List<String> =
+            directory.listFiles().orEmpty().asSequence()
+                .filter { it.isFile }
+                .mapNotNull { FILE.matchEntire(it.name)?.groupValues?.get(1) }
+                .filterNot { it == "00000000" }
+                .sorted().toList()
 
         /** Setting key to the Title IDs with their own value of it. */
         fun byKey(games: Map<String, Map<String, String>>): Map<String, List<String>> =

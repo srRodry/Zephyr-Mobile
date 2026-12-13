@@ -52,16 +52,60 @@ constexpr bool ArmyWatchCompactResolve(uint64_t bits, uint32_t span,
          bits <= limit * 8u && span <= limit && uint64_t(span) * 8 >= bits;
 }
 
+// Xenos TextureFormat values (6 bits). The low 24 bits of the uniform
+// already carry four 6-bit integer scales. Use its free high byte for four
+// fractional precision flags, one per swizzled channel. Sign 0 = unsigned.
+constexpr uint32_t ArmyPrecisionFlags(uint32_t format, bool integer,
+                                      uint8_t signs) {
+  constexpr uint32_t formats = (1u << 2) | (1u << 6) | (1u << 8) |
+                               (1u << 9) | (1u << 10) | (1u << 14);
+  if (integer || format >= 32 || !(formats & (1u << format))) return 0;
+  if (!signs) return 0x0F000000u;
+  uint32_t result = 0;
+  for (uint32_t i = 0; i < 4; ++i) {
+    if (!(signs & (3u << (2 * i)))) result |= 1u << (24 + i);
+  }
+  return result;
+}
+
+// RB_BLENDCONTROL0. RGB replacement allows range conversion without
+// clamping a negative source term needed for additive/subtractive blending.
+constexpr bool ArmyReplaceRgb(uint32_t mask, uint32_t blend) {
+  return (mask & 7) && (blend & 0x1FFFu) == 1;
+}
+
+// Only restore the source alpha factor if alpha itself is not being stored.
+// Never change the storage scale for fixed-point render targets.
+constexpr bool ArmyUsesSourceAlpha(uint32_t mask, uint32_t blend) {
+  if (!(mask & 7) || (mask & 8)) return false;
+  const uint32_t src = blend & 31, dst = (blend >> 8) & 31;
+  return src == 6 || src == 7 || src == 16 || dst == 6 || dst == 7;
+}
+
 constexpr bool ArmyReplaceAlpha(uint32_t write_mask, uint32_t blend) {
   // RB_BLENDCONTROL: ONE / ADD / ZERO for both RGB and alpha. Ignore
   // reserved bits. A blended source must keep its continuous alpha.
   return (write_mask & 8) && (blend & 0x1FFF1FFFu) == 0x00010001u;
 }
 
+// Restart a drained queue with a small first batch after a real stall.
+// Keep later batches at the configured size and do not override zero (off)
+// or a lower user/driver limit. Never delay publication of guest exports.
+constexpr uint32_t ArmyRestartLimit(uint32_t configured, uint64_t submission,
+                                    uint64_t drained, uint64_t stalled) {
+  return configured > 64 && submission == drained && drained == stalled &&
+                 stalled != 0
+             ? 64
+             : configured;
+}
+
 struct ArmyTdcWindow {
   uint32_t submissions = 0, early = 0, compact = 0, cpu_seen = 0;
   uint32_t compact_copies = 0, hdr_writes = 0, alpha_packs = 0;
+  uint32_t hdr_replaces = 0, blend_alpha = 0;
   uint32_t first_status = 0, first_size = 0, cache_only = 0;
+  uint32_t watch_hits = 0, restarts = 0;
+  uint64_t wait_slot_ns[5] = {};
   uint64_t compact_bytes = 0;
   uint64_t wait_ns = 0, export_wait_ns = 0, waits = 0;
   uint64_t read_bytes = 0, direct_bytes = 0, changed_bytes = 0;
@@ -72,6 +116,7 @@ struct ArmyTdcFrame {
   static constexpr uint32_t kMaskBytes = 640u * 352u;
   uint32_t mask = UINT32_MAX;
   bool exported = false;
+  uint32_t wait_slot = 0;
   uint32_t fills = 0, rejected = 0, duplicate_fetches = 0;
 
   // A second overlapping resolve consumes the candidate, even if it is
