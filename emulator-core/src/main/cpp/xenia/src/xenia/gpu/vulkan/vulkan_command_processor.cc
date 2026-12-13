@@ -283,6 +283,13 @@ DEFINE_bool(
     "Compare completed Army TDC shader exports in cached coherent memory.",
     "Vulkan");
 
+DEFINE_int32(
+    vulkan_army_tdc_first_export_draws, 8,
+    "Army TDC direct delta: early-submit the first deferred export after "
+    "this many draws (1-32); 32 restores the previous threshold. "
+    "Later exports retain the original threshold and submission cap.",
+    "Vulkan");
+
 DEFINE_bool(
     vulkan_army_tdc_refresh_exports, false,
     "Refresh CPU uploads after frames with shader exports, preserving GPU pages.",
@@ -6182,10 +6189,16 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
       !shared_memory_->is_zero_copy() && shared_memory_->IsHostMapped() &&
       shared_memory_host_and_edram_descriptor_set_ == VK_NULL_HANDLE) {
     memexport_deferred = cvars::memexport_readback_deferred;
-    uint32_t snapshot_size = 0;
+    uint64_t snapshot_size_total = 0;
     for (const draw_util::MemExportRange& range : memexport_ranges_) {
-      snapshot_size += range.size_bytes;
+      snapshot_size_total += range.size_bytes;
     }
+    // Ensure the allocator's 1 MiB alignment cannot wrap the uint32_t size.
+    if (snapshot_size_total > (uint64_t(UINT32_MAX) & ~uint64_t(0xFFFFF))) {
+      XELOGE("Memexport snapshot size exceeds the supported buffer size");
+      return false;
+    }
+    const uint32_t snapshot_size = uint32_t(snapshot_size_total);
     if (!pending_memexport_readbacks_.empty() &&
         (!memexport_deferred ||
          pending_memexport_snapshot_used_ + uint64_t(snapshot_size) >
@@ -7767,13 +7780,17 @@ void VulkanCommandProcessor::MaybeSubmitAfterDraw(uint32_t submission_draws) {
           draws_since_submission_);
   // Bound the cost of replaying state and restarting render passes. Submit
   // through the normal path so the host barrier and guest waits stay intact.
-  constexpr uint32_t kMinDrawsBeforeEarlySubmit = 32;
+  const bool first_army_export = cvars::vulkan_army_tdc_direct_delta &&
+                                 army_frame_.wait_slot == 0 &&
+                                 memexport_early_submissions_in_frame_ == 0;
+  const uint32_t min_draws_before_early_submit = ArmyEarlySubmitDraws(
+      cvars::vulkan_army_tdc_first_export_draws, first_army_export);
   constexpr uint32_t kMaxEarlySubmissionsPerFrame = 4;
   const bool early_memexport_submission =
       !draw_limit_reached && !gpu_budget_reached &&
       cvars::vulkan_memexport_early_submit &&
       memexport_readbacks_in_submission_ &&
-      draws_since_submission_ >= kMinDrawsBeforeEarlySubmit &&
+      draws_since_submission_ >= min_draws_before_early_submit &&
       memexport_early_submissions_in_frame_ < kMaxEarlySubmissionsPerFrame;
   if ((draw_limit_reached || gpu_budget_reached || early_memexport_submission) &&
       submission_open_ &&
@@ -7781,6 +7798,7 @@ void VulkanCommandProcessor::MaybeSubmitAfterDraw(uint32_t submission_draws) {
     if (EndSubmission(false) && early_memexport_submission) {
       ++memexport_early_submissions_in_frame_;
       ++army_window_.early;
+      if (first_army_export) ++army_window_.first_early;
       ++vk_frame_sync_stats_.memexport_early_submissions;
     }
   }
@@ -9443,6 +9461,11 @@ void VulkanCommandProcessor::CheckSubmissionCompletionAndDeviceLoss(
     ++army_window_.waits;
     if (memexport_await_reason_) {
       army_window_.export_wait_ns += elapsed;
+      if (army_frame_.wait_slot == 0) {
+        ++army_window_.first_wait_count;
+        army_window_.first_wait_draws += frame_draw_index_;
+        army_window_.first_wait_lag += GetCurrentSubmission() - await_submission;
+      }
       army_window_.wait_slot_ns[std::min(army_frame_.wait_slot++, 4u)] += elapsed;
       if (elapsed >= 2000000u && !submission_open_ &&
           GetCompletedSubmission() + 1 >= GetCurrentSubmission()) {
@@ -10226,6 +10249,10 @@ bool VulkanCommandProcessor::EndSubmission(bool is_swap) {
              w.wait_slot_ns[4] / 1000, w.restarts, w.watch_hits,
              w.hdr_replaces, w.blend_alpha, army_effects_mode_, w.mode_changes,
              w.publish_delta_ns / 1000);
+      XELOGI("ArmyFirstExport frame={} count={} draw_sum={} lag_sum={} "
+             "early={} threshold={}", frame_current_, w.first_wait_count,
+             w.first_wait_draws, w.first_wait_lag, w.first_early,
+             ArmyEarlySubmitDraws(cvars::vulkan_army_tdc_first_export_draws, true));
       army_window_ = {};
     }
     army_frame_ = {};
