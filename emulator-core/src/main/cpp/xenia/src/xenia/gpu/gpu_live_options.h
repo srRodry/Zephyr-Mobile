@@ -31,7 +31,8 @@ enum class LiveOption : uint32_t {
   kAlphaToCoverageAsAlphaTest,
   // vulkan_shading_rate: 0 to 3.
   kShadingRate,
-  // Session only. Bit 0 restores 108 color math, bit 1 uses guest AO.
+  // Session only. Bit 0 restores 108 color math, bit 1 uses guest AO,
+  // bit 2 bypasses the experimental host alpha packing. Keep JNI ordinal 4.
   kArmyEffects,
 
   kCount,
