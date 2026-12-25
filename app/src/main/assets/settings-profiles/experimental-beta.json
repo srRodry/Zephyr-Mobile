@@ -199,14 +199,14 @@
       "titleIds": [
         "454109AB"
       ],
-      "reason": "Perfil equilibrado validado no Edge 30 Ultra: mantém sysmem estável, trava em 30 FPS para conter aquecimento, lotes de 768 draws (6–7 submits/frame) e 3 threads de pipeline. Limpe o cache de shaders na primeira execução.",
+      "reason": "Perfil equilibrado validado no Edge 30 Ultra: mantém sysmem estável, trava em 30 FPS para conter aquecimento, lotes de 384 draws (7–8 submits/frame) e 3 threads de pipeline. Limpe o cache de shaders na primeira execução.",
       "settings": {
         "Vulkan|turnip_debug": "sysmem",
         "GPU|framerate_limit": "30",
         "GPU|guest_display_refresh_cap": "true",
         "GPU|readback_resolve": "uma",
         "GPU|occlusion_query": "fast",
-        "GPU|vulkan_mid_frame_submission_draws": "768",
+        "GPU|vulkan_mid_frame_submission_draws": "384",
         "Vulkan|vulkan_pipeline_creation_threads": "3",
         "Vulkan|vulkan_async_skip_draws": "false",
         "Vulkan|vulkan_in_pass_resolve": "true",
@@ -231,14 +231,14 @@
       "titleIds": [
         "454109AB"
       ],
-      "reason": "Desempenho máximo estável no Turnip sem device loss: usa sysmem, libera limite para 60 FPS, lotes de 768 draws e resolves diretos em textura. Se aquecer em sessões longas, troque para Estabilidade Térmica 30 FPS.",
+      "reason": "Desempenho máximo estável no Turnip sem device loss: usa sysmem, libera limite para 60 FPS, lotes de 384 draws e resolves diretos em textura. Se aquecer em sessões longas, troque para Estabilidade Térmica 30 FPS.",
       "settings": {
         "Vulkan|turnip_debug": "sysmem",
         "GPU|framerate_limit": "60",
         "GPU|guest_display_refresh_cap": "true",
         "GPU|readback_resolve": "uma",
         "GPU|occlusion_query": "fast",
-        "GPU|vulkan_mid_frame_submission_draws": "768",
+        "GPU|vulkan_mid_frame_submission_draws": "384",
         "Vulkan|vulkan_pipeline_creation_threads": "3",
         "Vulkan|vulkan_async_skip_draws": "false",
         "Vulkan|vulkan_in_pass_resolve": "true",
@@ -263,14 +263,14 @@
       "titleIds": [
         "454109AB"
       ],
-      "reason": "Evita throttling térmico em sessões longas sem device loss: combina sysmem estável, trava em 30 FPS, lotes de 768 draws e 2 threads de pipeline para reduzir disputa de CPU e calor.",
+      "reason": "Evita throttling térmico em sessões longas sem device loss: combina sysmem estável, trava em 30 FPS, lotes de 384 draws e 2 threads de pipeline para reduzir disputa de CPU e calor.",
       "settings": {
         "Vulkan|turnip_debug": "sysmem",
         "GPU|framerate_limit": "30",
         "GPU|guest_display_refresh_cap": "true",
         "GPU|readback_resolve": "uma",
         "GPU|occlusion_query": "fast",
-        "GPU|vulkan_mid_frame_submission_draws": "768",
+        "GPU|vulkan_mid_frame_submission_draws": "384",
         "Vulkan|vulkan_pipeline_creation_threads": "2",
         "Vulkan|vulkan_async_skip_draws": "false",
         "Vulkan|vulkan_in_pass_resolve": "true",
