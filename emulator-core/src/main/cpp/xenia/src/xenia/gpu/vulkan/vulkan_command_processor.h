@@ -1222,6 +1222,7 @@ class VulkanCommandProcessor final : public CommandProcessor {
   // backend as a class-body fragment so each backend gets its own non-virtual,
   // inlinable copy. Requires <array> and SharedMemory, both included above.
   bool TryAwaitMemexportReadbacksForRange(uint32_t base, uint32_t size);
+  bool AwaitPendingMemexportSubmissions();
 #include "../command_processor_memexport.inc"
 
   // Bytes 0x0...0x3FF - 256-entry gamma ramp table with B10G10R10X2 data (read

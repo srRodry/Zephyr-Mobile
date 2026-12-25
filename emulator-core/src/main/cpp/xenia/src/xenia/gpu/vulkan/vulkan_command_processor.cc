@@ -6016,9 +6016,13 @@ bool VulkanCommandProcessor::TryAwaitMemexportReadbacksForRange(
   // following the export. No queued GPU operation can still overwrite it.
   // Do not close unrelated work that is still being recorded.
   const uint64_t next = GetCurrentSubmission();
-  if (submission_open_ && last_export_submission < next &&
-      (last_export_submission == next - 1 || cvars::vulkan_army_tdc_direct_delta)) {
-    CheckSubmissionCompletionAndDeviceLoss(GetCurrentSubmission() - 1);
+  if (last_export_submission < next &&
+      (!submission_open_ || last_export_submission == next - 1 ||
+       cvars::vulkan_army_tdc_direct_delta)) {
+    const uint64_t wait_target =
+        cvars::vulkan_army_tdc_direct_delta ? last_export_submission
+                                            : (next - 1);
+    CheckSubmissionCompletionAndDeviceLoss(wait_target);
     if (!memexport_readbacks_pending_) {
       memexport_await_pending_ = false;
       ++vk_frame_sync_stats_.memexport_range_waits;
@@ -6033,6 +6037,35 @@ bool VulkanCommandProcessor::TryAwaitMemexportReadbacksForRange(
   }
   ++vk_frame_sync_stats_.memexport_range_fallbacks;
   return false;
+}
+
+bool VulkanCommandProcessor::AwaitPendingMemexportSubmissions() {
+  if (pending_memexport_readbacks_.empty()) {
+    FlushDeferredFenceWrites();
+    return true;
+  }
+  if (!cvars::vulkan_memexport_range_coherency ||
+      shared_memory_host_and_edram_descriptor_set_ != VK_NULL_HANDLE) {
+    return AwaitAllQueueOperationsCompletion();
+  }
+  const uint64_t target_submission =
+      pending_memexport_readbacks_.back().submission;
+  if (submission_open_ && target_submission == GetCurrentSubmission()) {
+    if (!EndSubmission(false)) {
+      return false;
+    }
+  }
+  const uint64_t next = GetCurrentSubmission();
+  const uint64_t wait_target =
+      (cvars::vulkan_army_tdc_direct_delta || target_submission + 1 >= next)
+          ? target_submission
+          : (next - 1);
+  CheckSubmissionCompletionAndDeviceLoss(wait_target);
+  if (memexport_readbacks_pending_) {
+    return AwaitAllQueueOperationsCompletion();
+  }
+  FlushDeferredFenceWrites();
+  return !device_lost_;
 }
 
 void VulkanCommandProcessor::ApplyCompletedMemexportReadbacks(
@@ -6068,6 +6101,7 @@ void VulkanCommandProcessor::ApplyCompletedMemexportReadbacks(
   pending_memexport_readbacks_.clear();
   pending_memexport_snapshot_used_ = 0;
   memexport_readbacks_pending_ = false;
+  FlushDeferredFenceWrites();
 }
 
 bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
@@ -8314,6 +8348,14 @@ bool VulkanCommandProcessor::IssueCopy() {
           shared_memory_->NoteGuestCopy(
               written_address, written_length,
               SharedMemory::GuestCopySource::kResolveReadback);
+          // ReadHostMapped wrote into write-watched guest physical memory for
+          // the CPU, tripping the write watch. When reading a delayed
+          // (previous) resolve, the GPU's copy already holds the newer
+          // current-frame resolve; keeping it GPU-written prevents the next
+          // GPU consumer from uploading stale previous-frame tiles over it
+          // (which cuts half-res smoke and tiled lighting into 32-px blocks).
+          shared_memory_->RangeWrittenByGpu(written_address, written_length,
+                                            true, false);
         }
       }
       last_write = resolve_submission;

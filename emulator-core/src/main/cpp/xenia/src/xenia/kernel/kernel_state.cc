@@ -1359,6 +1359,7 @@ void KernelState::EmulateCPInterruptDPC(uint32_t interrupt_callback,
   // observed as the Ninja Gaiden 2 ring-space deadlock).
   static std::mutex emulate_cp_interrupt_mutex;
   std::lock_guard<std::mutex> interrupt_lock(emulate_cp_interrupt_mutex);
+  auto guest_interrupt_lock = xe::guest_interrupt_region::AcquireIfSeparate();
 
   auto thread = kernel::XThread::GetCurrentThread();
   assert_not_null(thread);

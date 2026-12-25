@@ -155,11 +155,14 @@ int main() {
  frame = {};
  assert(!frame.Consume(mask, bytes) && !frame.Refresh(false, true));
  assert(frame.Refresh(true, false));
- Var<bool> refresh, exports, fences, skip_shader, skip_pipeline;
+ Var<bool> refresh, exports, fences, defer_fences, sep_int_lock, skip_shader, skip_pipeline;
  Var<bool> accurate_resolve, destination_packing, integer_fetch, frame_timing, pass_timing;
  Var<bool> selective_readback, neutralize_ssao, unorm8_precision, sanitize_hdr, range_coherency;
  Var<bool> early_submit, callsites, selective_refresh, float_filter, direct_delta;
+ Var<bool> preserve_gpu, load_to_image, resolve_to_tex, clear_in_pass, partial_reload;
+ Var<bool> depth_4x_as_1x, samples_as_pixels, implicit_lod, wrm_backoff;
  Var<int64_t> slow_submission, drain_window, drain_draws, mid_draws;
+ Var<int64_t> ps_relaxed, vs_relaxed, yield_sleep, wrm_backoff_max;
  Var<std::string> resolve, visibility;
  std::unordered_map<std::string, cvar::IConfigVar*> variables{{"clear_memory_page_state", &refresh}};
  cvar::ConfigVars = &variables;
@@ -173,6 +176,8 @@ int main() {
                    {"vulkan_army_tdc_refresh_exports", &selective_refresh},
                    {"vulkan_filter_float_constants", &float_filter},
                    {"memexport_enable", &exports}, {"memexport_await_fences", &fences},
+                   {"memexport_defer_fences", &defer_fences},
+                   {"separate_guest_interrupt_lock", &sep_int_lock},
                    {"vulkan_memexport_range_coherency", &range_coherency},
                    {"vulkan_memexport_early_submit", &early_submit},
                    {"occlusion_query", &visibility}, {"readback_resolve", &resolve}, {"async_shader_skip_draws", &skip_shader},
@@ -184,6 +189,19 @@ int main() {
                    {"vulkan_army_tdc_neutralize_ssao", &neutralize_ssao},
                    {"vulkan_sanitize_host_7e3_exports", &sanitize_hdr},
                    {"spirv_texture_unorm8_precision", &unorm8_precision},
+                   {"shared_memory_preserve_gpu_writes", &preserve_gpu},
+                   {"vulkan_texture_load_to_image", &load_to_image},
+                   {"vulkan_direct_host_resolve_to_texture", &resolve_to_tex},
+                   {"vulkan_resolve_clear_in_guest_pass", &clear_in_pass},
+                   {"texture_partial_reload", &partial_reload},
+                   {"vulkan_depth_4x_as_1x", &depth_4x_as_1x},
+                   {"vulkan_samples_as_pixels_simple_ps", &samples_as_pixels},
+                   {"spirv_texture_implicit_lod", &implicit_lod},
+                   {"spirv_ps_relaxed_math", &ps_relaxed},
+                   {"spirv_vs_relaxed_math", &vs_relaxed},
+                   {"guest_yield_sleep_us", &yield_sleep},
+                   {"wait_reg_mem_backoff", &wrm_backoff},
+                   {"wait_reg_mem_backoff_max_us", &wrm_backoff_max},
                    {"log_gpu_frame_time_breakdown", &frame_timing},
                    {"log_gpu_frame_time_breakdown_passes", &pass_timing},
                    {"vulkan_log_slow_submission_ms", &slow_submission},
@@ -191,10 +209,11 @@ int main() {
                    {"vulkan_drained_submission_window", &drain_window},
                    {"vulkan_drained_submission_draws", &drain_draws},
                    {"vulkan_frame_sync_callsite_stats", &callsites}});
- for (uint32_t title : {0x454107F8u, 0x454108D8u, 0x41560815u, 0x4D5309C9u}) {
+ for (uint32_t title : {0x454107F8u, 0x454108D8u, 0x41560815u}) {
    xe::game_quirks::Apply(title);
    assert(!selective_refresh.writes && !float_filter.writes && !direct_delta.writes);
-   assert(exports.writes == 0 && fences.writes == 0 && skip_shader.writes == 0 &&
+   assert(exports.writes == 0 && fences.writes == 0 && defer_fences.writes == 0 &&
+          sep_int_lock.writes == 0 && skip_shader.writes == 0 &&
           skip_pipeline.writes == 0 && resolve.writes == 0);
    assert(visibility.writes == 0 && selective_readback.writes == 0 && neutralize_ssao.writes == 0 &&
           unorm8_precision.writes == 0 && sanitize_hdr.writes == 0 &&
@@ -209,20 +228,26 @@ int main() {
                    {"readback_resolve_uma_read_watch_min_kb", &threshold}});
  assert(xe::game_quirks::Apply(0x4D5307F1) == 2);
  assert(terrain.current && threshold.current == 64);
- assert(xe::game_quirks::Apply(0x454109AB) == 23);
+ assert(xe::game_quirks::Apply(0x454109AB) == 38);
  assert(!selective_refresh.writes && direct_delta.writes == 1 && direct_delta.current);
  assert(!float_filter.writes);
  assert(visibility.current == "fast");
- assert(drain_window.writes == 1 && drain_window.current == 16);
- assert(mid_draws.writes == 1 && mid_draws.current == 384);
- assert(drain_draws.writes == 1 && drain_draws.current == 192);
+ assert(defer_fences.writes == 1 && defer_fences.current);
+ assert(sep_int_lock.writes == 1 && sep_int_lock.current);
+ assert(drain_window.writes == 1 && drain_window.current == 4);
+ assert(mid_draws.writes == 1 && mid_draws.current == 768);
+ assert(drain_draws.writes == 1 && drain_draws.current == 384);
  assert(callsites.writes == 1 && !callsites.current);
  assert(sanitize_hdr.writes == 1 && sanitize_hdr.current);
  assert(range_coherency.writes == 1 && range_coherency.current);
  assert(early_submit.writes == 1 && early_submit.current);
  assert(slow_submission.writes == 1 && slow_submission.current == 0);
- assert(selective_readback.current && neutralize_ssao.current && !unorm8_precision.current && unorm8_precision.writes > 0);
+ assert(selective_readback.current && neutralize_ssao.current && unorm8_precision.current && unorm8_precision.writes == 1);
  assert(accurate_resolve.current && destination_packing.current && integer_fetch.current);
+ assert(preserve_gpu.current && load_to_image.current && resolve_to_tex.current && clear_in_pass.current);
+ assert(partial_reload.current && depth_4x_as_1x.current && samples_as_pixels.current && implicit_lod.current);
+ assert(ps_relaxed.current == 3 && vs_relaxed.current == 1 && yield_sleep.current == 50);
+ assert(wrm_backoff.current && wrm_backoff_max.current == 200);
  assert(frame_timing.writes == 1 && !frame_timing.current && pass_timing.writes == 1 && !pass_timing.current);
  assert(exports.current && fences.current && resolve.current == "uma");
  assert(skip_shader.writes == 1 && !skip_shader.current);

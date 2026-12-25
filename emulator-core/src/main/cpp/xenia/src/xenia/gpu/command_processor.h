@@ -303,7 +303,36 @@ class CommandProcessor {
   void AwaitMemexportForFence(const char* reason) {}
   void AwaitMemexportForCoherency(uint32_t base_bytes, uint32_t size_bytes) {}
   bool AwaitMemexportReadbacks(const char* reason) { return false; }
+  bool AwaitPendingMemexportSubmissions() { return false; }
   bool MemexportReadbacksPending() const { return false; }
+
+  bool HasDeferredFenceWrites() const { return !deferred_fence_writes_.empty(); }
+  bool HasDeferredFenceWriteAt(uint32_t address) const {
+    const uint32_t aligned = address & ~uint32_t(0x3);
+    for (const DeferredFenceWrite& w : deferred_fence_writes_) {
+      if (w.address == aligned) {
+        return true;
+      }
+    }
+    return false;
+  }
+  void EnqueueDeferredFenceWrite(uint32_t address, uint8_t* destination,
+                                 uint32_t value) {
+    deferred_fence_writes_.push_back(
+        {address & ~uint32_t(0x3), destination, value});
+  }
+  void FlushDeferredFenceWrites() {
+    if (deferred_fence_writes_.empty()) {
+      return;
+    }
+    for (const DeferredFenceWrite& w : deferred_fence_writes_) {
+      xe::store(w.destination, w.value);
+      trace_writer_.WriteMemoryWrite(xenos::CpuToGpu(w.address), 4);
+    }
+    deferred_fence_writes_.clear();
+    NotifyGuestGpuProgress();
+  }
+  void ClearDeferredFenceWrites() { deferred_fence_writes_.clear(); }
 
   void RestoreRegisters(uint32_t first_register,
                         const uint32_t* register_values,
@@ -876,6 +905,13 @@ class CommandProcessor {
 
   // For host frame rate limiting at IssueSwap
   uint64_t last_swap_time_ = 0;
+
+  struct DeferredFenceWrite {
+    uint32_t address;
+    uint8_t* destination;
+    uint32_t value;
+  };
+  std::deque<DeferredFenceWrite> deferred_fence_writes_;
 
  private:
   reg::DC_LUT_30_COLOR gamma_ramp_256_entry_table_[256] = {};

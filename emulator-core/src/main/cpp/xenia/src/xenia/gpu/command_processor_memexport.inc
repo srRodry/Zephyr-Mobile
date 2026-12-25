@@ -71,14 +71,20 @@ void AwaitMemexportForFence(const char* reason) {
   // Output still read back late is awaited even after an await that failed
   // to bring it.
   if (!memexport_await_pending_ && !memexport_readbacks_pending_) {
+    FlushDeferredFenceWrites();
     return;
   }
   memexport_await_pending_ = false;
-  // Flushes the open submission before waiting, so a draw that is still only
-  // recorded gets submitted rather than skipped.
   memexport_await_reason_ = reason;
-  AwaitAllQueueOperationsCompletion();
+  if (memexport_readbacks_pending_) {
+    AwaitPendingMemexportSubmissions();
+  } else {
+    AwaitAllQueueOperationsCompletion();
+  }
   memexport_await_reason_ = nullptr;
+  if (!memexport_readbacks_pending_) {
+    FlushDeferredFenceWrites();
+  }
 }
 
 // Same, for the guest asking the GPU to flush a range it is about to read
@@ -91,11 +97,6 @@ void AwaitMemexportForCoherency(uint32_t base_bytes, uint32_t size_bytes) {
        !IsMemexportRange(base_bytes, size_bytes))) {
     return;
   }
-  if (memexport_readbacks_pending_ &&
-      TryAwaitMemexportReadbacksForRange(base_bytes, size_bytes)) {
-    return;
-  }
-  memexport_await_pending_ = false;
   // With the range for the memexport log (debug.xendroid.memexport_log).
   static thread_local char coherency_reason[] = "coherency 00000000+00000000";
   for (uint32_t i = 0; i < 8; ++i) {
@@ -105,8 +106,24 @@ void AwaitMemexportForCoherency(uint32_t base_bytes, uint32_t size_bytes) {
         "0123456789ABCDEF"[(size_bytes >> (28 - 4 * i)) & 0xF];
   }
   memexport_await_reason_ = coherency_reason;
-  AwaitAllQueueOperationsCompletion();
+  if (memexport_readbacks_pending_ &&
+      TryAwaitMemexportReadbacksForRange(base_bytes, size_bytes)) {
+    memexport_await_reason_ = nullptr;
+    if (!memexport_readbacks_pending_) {
+      FlushDeferredFenceWrites();
+    }
+    return;
+  }
+  memexport_await_pending_ = false;
+  if (memexport_readbacks_pending_) {
+    AwaitPendingMemexportSubmissions();
+  } else {
+    AwaitAllQueueOperationsCompletion();
+  }
   memexport_await_reason_ = nullptr;
+  if (!memexport_readbacks_pending_) {
+    FlushDeferredFenceWrites();
+  }
 }
 
 // Export output the backend reads back once its submission completes
@@ -118,12 +135,19 @@ void AwaitMemexportForCoherency(uint32_t base_bytes, uint32_t size_bytes) {
 // done but the output stays pending.
 bool AwaitMemexportReadbacks(const char* reason) {
   if (!memexport_readbacks_pending_) {
+    if (HasDeferredFenceWrites()) {
+      FlushDeferredFenceWrites();
+      return true;
+    }
     return false;
   }
   memexport_await_pending_ = false;
   memexport_await_reason_ = reason;
-  const bool awaited = AwaitAllQueueOperationsCompletion();
+  const bool awaited = AwaitPendingMemexportSubmissions();
   memexport_await_reason_ = nullptr;
+  if (!memexport_readbacks_pending_) {
+    FlushDeferredFenceWrites();
+  }
   return awaited && !memexport_readbacks_pending_;
 }
 
@@ -216,6 +240,7 @@ void ResetMemexportPages() {
   memexport_readbacks_pending_ = false;
   memexport_written_page_min_ = kMemexportPageCount;
   memexport_written_page_max_ = 0;
+  ClearDeferredFenceWrites();
 }
 
 // Guest pages (4 KB) any memexport draw has written, at host buffer offsets.

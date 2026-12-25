@@ -292,6 +292,27 @@ class global_critical_region {
   }
 };
 
+// Optional lock dedicated to guest interrupts-disabled sections (mtmsrd/mfmsr)
+// and guest CP interrupt callbacks, isolating high-frequency guest job-system
+// atomics from global_critical_region (used by GPU memory/texture bookkeeping).
+// Lock order when separate: guest_interrupt_region first, then
+// global_critical_region. When not separate, aliases global_critical_region.
+class guest_interrupt_region {
+ public:
+  static void set_separate(bool separate);
+  static bool is_separate();
+  static global_mutex_type& mutex();
+  static int32_t& thread_depth();
+  static bool is_held_by_current_thread();
+
+  static inline global_unique_lock_type AcquireIfSeparate() {
+    if (is_separate()) {
+      return global_unique_lock_type(mutex());
+    }
+    return global_unique_lock_type();
+  }
+};
+
 }  // namespace xe
 
 #endif  // XENIA_BASE_MUTEX_H_

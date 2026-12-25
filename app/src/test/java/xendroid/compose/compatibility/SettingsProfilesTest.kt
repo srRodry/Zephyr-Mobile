@@ -200,12 +200,21 @@ class SettingsProfilesTest {
         val asset = File("src/main/assets/${SettingsProfileStore.EXPERIMENTAL_ASSET}").readText()
         val parsed = SettingsProfiles.parse(asset, ProfileSource.EXPERIMENTAL, "Zephyr beta")
         assertTrue(parsed.skipped.toString(), parsed.skipped.isEmpty())
-        assertEquals(7, parsed.profiles.size)
+        assertEquals(18, parsed.profiles.size)
         parsed.profiles.forEach {
             assertTrue(it.profile.evidence.isEmpty())
-            assertEquals(listOf("4D5309C9", "4D530AA4"), it.profile.titleIds)
             assertEquals(ProfileSource.EXPERIMENTAL, it.source)
         }
+        val edge30 = parsed.profiles.filter { it.profile.id.startsWith("zephyr-edge30-") }
+        assertEquals(7, edge30.size)
+        edge30.forEach { assertEquals(listOf("4D5309C9", "4D530AA4"), it.profile.titleIds) }
+        val army = parsed.profiles.filter { it.profile.id.startsWith("zephyr-army-tdc-") }
+        assertEquals(4, army.size)
+        army.forEach { assertEquals(listOf("454109AB"), it.profile.titleIds) }
+        assertEquals(
+            setOf("zephyr-army-tdc-balanced", "zephyr-army-tdc-extreme-gmem", "zephyr-army-tdc-thermal-30", "zephyr-army-tdc-max-stability"),
+            army.map { it.profile.id }.toSet(),
+        )
         val memo = parsed.profiles.filter { it.profile.id.startsWith("zephyr-edge30-round3-memo-") }
         assertEquals(2, memo.size)
         assertEquals(setOf("true", "false"), memo.map { it.profile.settings["GPU|texture_lookup_memo"] }.toSet())
@@ -213,7 +222,7 @@ class SettingsProfilesTest {
         assertTrue(SettingsProfiles.parse(asset, ProfileSource.BUNDLED, "verified").profiles.isEmpty())
         val store = SettingsProfileStore({ null }, File(folder.root, "absent"),
             File(folder.root, "beta-records"), experimental = { asset })
-        assertEquals(7, store.load().profiles.size)
+        assertEquals(18, store.load().profiles.size)
     }
 
 }

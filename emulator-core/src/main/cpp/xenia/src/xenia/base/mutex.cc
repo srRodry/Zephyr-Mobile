@@ -128,11 +128,16 @@ void xe_global_mutex::lock() {
 void xe_global_mutex::lock_slow() {
   pid_t self = gettid();
 
-  // Spin phase
+  // Spin phase (test-and-test-and-set to avoid cache-line bouncing on ARM64).
   for (int i = 0; i < XE_LINUX_MUTEX_SPINCOUNT; ++i) {
+    if (state_.load(std::memory_order_relaxed) != 0) {
 #if XE_ARCH_AMD64 == 1
-    _mm_pause();
+      _mm_pause();
+#elif XE_ARCH_ARM64 == 1
+      asm volatile("yield" ::: "memory");
 #endif
+      continue;
+    }
     uint32_t expected = 0;
     if (state_.compare_exchange_strong(expected, 1, std::memory_order_acquire,
                                        std::memory_order_relaxed)) {
@@ -216,11 +221,16 @@ void xe_fast_mutex::lock() {
 }
 
 void xe_fast_mutex::lock_slow() {
-  // Spin phase
+  // Spin phase (test-and-test-and-set to avoid cache-line bouncing on ARM64).
   for (int i = 0; i < XE_LINUX_MUTEX_SPINCOUNT; ++i) {
+    if (state_.load(std::memory_order_relaxed) != 0) {
 #if XE_ARCH_AMD64 == 1
-    _mm_pause();
+      _mm_pause();
+#elif XE_ARCH_ARM64 == 1
+      asm volatile("yield" ::: "memory");
 #endif
+      continue;
+    }
     uint32_t expected = 0;
     if (state_.compare_exchange_strong(expected, 1, std::memory_order_acquire,
                                        std::memory_order_relaxed)) {
@@ -270,6 +280,32 @@ global_mutex_type& global_critical_region::mutex() {
 
 bool global_critical_region::is_held_by_current_thread() {
   return mutex().is_held_by_current_thread();
+}
+
+namespace {
+std::atomic<bool> guest_interrupt_separate_{false};
+}  // namespace
+
+void guest_interrupt_region::set_separate(bool separate) {
+  guest_interrupt_separate_.store(separate, std::memory_order_release);
+}
+
+bool guest_interrupt_region::is_separate() {
+  return guest_interrupt_separate_.load(std::memory_order_relaxed);
+}
+
+global_mutex_type& guest_interrupt_region::mutex() {
+  static global_mutex_type interrupt_mutex;
+  return is_separate() ? interrupt_mutex : global_critical_region::mutex();
+}
+
+int32_t& guest_interrupt_region::thread_depth() {
+  static thread_local int32_t depth = 0;
+  return depth;
+}
+
+bool guest_interrupt_region::is_held_by_current_thread() {
+  return thread_depth() > 0 || mutex().is_held_by_current_thread();
 }
 
 }  // namespace xe

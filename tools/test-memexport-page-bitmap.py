@@ -121,13 +121,25 @@ struct Tracker {
   uint64_t current_submission = 8;
   uint64_t waited_submission = 0;
   uint32_t full_waits = 0;
+  uint32_t deferred_flushes = 0;
+  bool has_deferred_fences = false;
+  bool device_lost_ = false;
   bool wait_succeeds = true;
   uint64_t GetCurrentSubmission() const { return current_submission; }
+  bool HasDeferredFenceWrites() const { return has_deferred_fences; }
+  void FlushDeferredFenceWrites() {
+    if (has_deferred_fences) {
+      has_deferred_fences = false;
+      ++deferred_flushes;
+    }
+  }
+  void ClearDeferredFenceWrites() { has_deferred_fences = false; }
   void CheckSubmissionCompletionAndDeviceLoss(uint64_t target) {
     waited_submission = target;
     if (wait_succeeds) {
       pending_memexport_readbacks_.clear();
       memexport_readbacks_pending_ = false;
+      FlushDeferredFenceWrites();
     }
   }
   bool AwaitAllQueueOperationsCompletion() {
@@ -135,6 +147,7 @@ struct Tracker {
     return true;
   }
   bool TryAwaitMemexportReadbacksForRange(uint32_t base, uint32_t size);
+  bool AwaitPendingMemexportSubmissions();
 #include "command_processor_memexport.inc"
 };
 #define VulkanCommandProcessor Tracker
@@ -206,61 +219,76 @@ void CheckCoherency() {
     assert(tracker.memexport_readbacks_pending_ && tracker.memexport_await_pending_);
     assert(tracker.waited_submission == 0 && tracker.full_waits == 0);
     // The four-byte tail of the export shares this page with the CPU.
+    tracker.has_deferred_fences = true;
     tracker.AwaitMemexportForCoherency(page * 2 - 1, 1);
     assert(tracker.waited_submission == 7 && tracker.full_waits == 0);
     assert(tracker.submission_open_ && !tracker.memexport_readbacks_pending_);
-    assert(!tracker.memexport_await_pending_);
+    assert(!tracker.memexport_await_pending_ && !tracker.has_deferred_fences);
+    assert(tracker.deferred_flushes == 1);
     assert(tracker.vk_frame_sync_stats_.memexport_range_skips == 1);
     assert(tracker.vk_frame_sync_stats_.memexport_range_waits == 1);
 
+    // Export in the still-open submission (8) closes and awaits only submission 8.
     prepare(7);
     tracker.pending_memexport_readbacks_.push_back({8, 3 * page, 4});
+    tracker.submit_attempts = 0;
     tracker.AwaitMemexportForCoherency(page, 4);
-    // The live GPU buffer requires the entire pending batch to retire.
-    assert(tracker.full_waits == 1 && tracker.memexport_readbacks_pending_);
-    tracker.full_waits = 0;
+    assert(tracker.submit_attempts == 1 && tracker.waited_submission == 8);
+    assert(!tracker.memexport_readbacks_pending_ && tracker.full_waits == 0);
+    tracker.submission_open_ = true;
     tracker.vk_frame_sync_stats_.memexport_range_fallbacks = 0;
 
     prepare(8);
     tracker.army_window_ = {};
     tracker.regs.values[0] = 0x83000000;
     tracker.AwaitMemexportForCoherency(page, 4);
-    assert(tracker.full_waits == 1);
+    assert(tracker.waited_submission == 8 && !tracker.memexport_readbacks_pending_);
     assert(tracker.army_window_.first_size == 4 &&
            tracker.army_window_.first_status == 0x83000000 &&
            tracker.army_window_.cache_only == 1);
+    tracker.submission_open_ = true;
     tracker.regs.values[0] = 0x83000200;
     prepare(6);
     tracker.AwaitMemexportForCoherency(page, 4);
-    // Submission 6 exported, 7 is already queued and 8 still recording.
-    // Retire 7, never read live output at 6 or force a split of 8.
-    assert(tracker.full_waits == 1 && tracker.waited_submission == 7);
+    // Army direct-delta waits only for submission 6 (holding the newest export)
+    // without forcing a split of 8 or waiting for unrelated submission 7.
+    assert(tracker.full_waits == 0 && tracker.waited_submission == 6);
     assert(tracker.army_window_.cache_only == 1);
     assert(!tracker.memexport_readbacks_pending_ && tracker.submission_open_);
+    // Closed submission right after early_memexport_submission still uses the
+    // range-wait path without falling back to a full queue drain.
     prepare(7);
     tracker.submission_open_ = false;
     tracker.AwaitMemexportForCoherency(page, 4);
-    assert(tracker.full_waits == 2);
+    assert(tracker.waited_submission == 7 && tracker.full_waits == 0);
+    assert(!tracker.memexport_readbacks_pending_);
     tracker.submission_open_ = true;
     prepare(7);
     tracker.AwaitMemexportForCoherency(kBufferSize - 1, 2);
+    assert(tracker.waited_submission == 7 && !tracker.memexport_readbacks_pending_);
+    prepare(7);
     tracker.AwaitMemexportForCoherency(0, 0);
-    assert(tracker.full_waits == 4);
+    assert(tracker.waited_submission == 7 && !tracker.memexport_readbacks_pending_);
+    // Deferred fences without pending readbacks still flush via AwaitMemexportReadbacks.
+    tracker.has_deferred_fences = true;
+    assert(tracker.AwaitMemexportReadbacks("deferred fence flush"));
+    assert(!tracker.has_deferred_fences && tracker.deferred_flushes == 2);
     prepare(7);
     tracker.shared_memory_host_and_edram_descriptor_set_ = 1;
     tracker.AwaitMemexportForCoherency(page * 2, 1);
-    assert(tracker.full_waits == 5);
+    assert(tracker.full_waits == 1);
     tracker.shared_memory_host_and_edram_descriptor_set_ = VK_NULL_HANDLE;
 
     prepare(7);
     tracker.wait_succeeds = false;
     tracker.AwaitMemexportForCoherency(page, 1);
-    assert(tracker.full_waits == 6 && tracker.memexport_readbacks_pending_);
-    assert(tracker.vk_frame_sync_stats_.memexport_range_fallbacks == 6);
+    assert(tracker.full_waits == 2 && tracker.memexport_readbacks_pending_);
+    assert(tracker.vk_frame_sync_stats_.memexport_range_fallbacks == 5);
+    tracker.wait_succeeds = true;
     prepare(7);
     cvars::vulkan_memexport_range_coherency = false;
     tracker.AwaitMemexportForCoherency(page * 2, 1);
-    assert(tracker.full_waits == 7);
+    assert(tracker.full_waits == 3);
     cvars::vulkan_memexport_range_coherency = true;
   }
 }

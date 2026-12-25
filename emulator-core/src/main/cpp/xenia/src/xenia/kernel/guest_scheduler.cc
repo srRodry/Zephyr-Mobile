@@ -199,7 +199,8 @@ static void PreemptCurrentFiber(void* /*raw_context*/) {
   // silently breaking mutual exclusion, so this one is never forced. Report a
   // fiber stuck here instead - it means guest code is spinning under the global
   // lock, which the lock's own holder has to resolve.
-  if (xe::global_critical_region::is_held_by_current_thread()) {
+  if (xe::global_critical_region::is_held_by_current_thread() ||
+      xe::guest_interrupt_region::is_held_by_current_thread()) {
     context->preempt_requested = 1;
     if (++links.preempt_defers_lock == kLockPreemptDeferReport) {
       XELOGW(
@@ -896,7 +897,8 @@ void GuestScheduler::YieldToScheduler() {
     return;
   }
   if (!global_lock_hazard_saturated_.load(std::memory_order_relaxed) &&
-      xe::global_critical_region::is_held_by_current_thread()) {
+      (xe::global_critical_region::is_held_by_current_thread() ||
+       xe::guest_interrupt_region::is_held_by_current_thread())) {
     ReportGlobalLockHazard();
   }
   cpus_[t_current_cpu].idle_fiber->SwitchTo();
@@ -1046,7 +1048,8 @@ bool GuestScheduler::CurrentThreadOffloadsBlockingCalls() {
   }
   // The offloaded call can need the global critical region itself, and only
   // this fiber can release it, so holding it means running inline.
-  return !xe::global_critical_region::is_held_by_current_thread();
+  return !xe::global_critical_region::is_held_by_current_thread() &&
+         !xe::guest_interrupt_region::is_held_by_current_thread();
 }
 
 void GuestScheduler::WaitOnFence(xe::threading::Fence& fence) {

@@ -16,6 +16,8 @@
       },
       "requires": {
         "gpuContains": [
+          "Adreno (TM) 725",
+          "Adreno 725",
           "Adreno (TM) 730",
           "Adreno 730"
         ],
@@ -41,6 +43,8 @@
       },
       "requires": {
         "gpuContains": [
+          "Adreno (TM) 725",
+          "Adreno 725",
           "Adreno (TM) 730",
           "Adreno 730"
         ],
@@ -66,6 +70,8 @@
       },
       "requires": {
         "gpuContains": [
+          "Adreno (TM) 725",
+          "Adreno 725",
           "Adreno (TM) 730",
           "Adreno 730"
         ],
@@ -91,6 +97,8 @@
       },
       "requires": {
         "gpuContains": [
+          "Adreno (TM) 725",
+          "Adreno 725",
           "Adreno (TM) 730",
           "Adreno 730"
         ],
@@ -117,6 +125,8 @@
       },
       "requires": {
         "gpuContains": [
+          "Adreno (TM) 725",
+          "Adreno 725",
           "Adreno (TM) 730",
           "Adreno 730"
         ],
@@ -142,6 +152,8 @@
       },
       "requires": {
         "gpuContains": [
+          "Adreno (TM) 725",
+          "Adreno 725",
           "Adreno (TM) 730",
           "Adreno 730"
         ],
@@ -167,6 +179,8 @@
       },
       "requires": {
         "gpuContains": [
+          "Adreno (TM) 725",
+          "Adreno 725",
           "Adreno (TM) 730",
           "Adreno 730"
         ],
@@ -175,6 +189,357 @@
         ],
         "models": [
           "motorola edge 30 ultra"
+        ]
+      },
+      "evidence": []
+    },
+    {
+      "id": "zephyr-army-tdc-balanced",
+      "name": "Army TDC — Desempenho + Estabilidade (Padrão)",
+      "titleIds": [
+        "454109AB"
+      ],
+      "reason": "Perfil equilibrado para Army TDC: mantém sysmem estável, resolves diretos em textura, trava em 30 FPS para conter aquecimento e 3 threads de pipeline. Limpe o cache de shaders na primeira execução.",
+      "settings": {
+        "Vulkan|turnip_debug": "sysmem",
+        "GPU|framerate_limit": "30",
+        "GPU|guest_display_refresh_cap": "true",
+        "GPU|readback_resolve": "uma",
+        "GPU|occlusion_query": "fast",
+        "GPU|vulkan_mid_frame_submission_draws": "768",
+        "Vulkan|vulkan_pipeline_creation_threads": "3",
+        "Vulkan|vulkan_async_skip_draws": "false",
+        "Vulkan|vulkan_in_pass_resolve": "true",
+        "Vulkan|vulkan_resolve_to_texture_promote": "true",
+        "Vulkan|vulkan_resolve_to_texture": "true",
+        "Vulkan|vulkan_resolve_to_texture_serve": "true",
+        "Vulkan|vulkan_cache_texture_descriptors": "true",
+        "GPU|texture_lookup_memo": "true",
+        "Kernel|guest_scheduler": "true",
+        "CPU|collapse_memory_delay_spins": "true"
+      },
+      "requires": {
+        "gpuContains": [
+          "Adreno"
+        ]
+      },
+      "evidence": []
+    },
+    {
+      "id": "zephyr-army-tdc-extreme-gmem",
+      "name": "Army TDC — Desempenho Extremo (GMEM)",
+      "titleIds": [
+        "454109AB"
+      ],
+      "reason": "Desempenho máximo e menor banda DDR no Turnip: ativa renderização em tiles GMEM (turnip_debug vazio), libera limite para 60 FPS e mantém resolves diretos em textura. Reverter para Estabilidade se houver device loss.",
+      "settings": {
+        "Vulkan|turnip_debug": "",
+        "GPU|framerate_limit": "60",
+        "GPU|guest_display_refresh_cap": "true",
+        "GPU|readback_resolve": "uma",
+        "GPU|occlusion_query": "fast",
+        "GPU|vulkan_mid_frame_submission_draws": "768",
+        "Vulkan|vulkan_pipeline_creation_threads": "3",
+        "Vulkan|vulkan_async_skip_draws": "false",
+        "Vulkan|vulkan_in_pass_resolve": "true",
+        "Vulkan|vulkan_resolve_to_texture_promote": "true",
+        "Vulkan|vulkan_resolve_to_texture": "true",
+        "Vulkan|vulkan_resolve_to_texture_serve": "true",
+        "Vulkan|vulkan_cache_texture_descriptors": "true",
+        "GPU|texture_lookup_memo": "true",
+        "Kernel|guest_scheduler": "true",
+        "CPU|collapse_memory_delay_spins": "true"
+      },
+      "requires": {
+        "gpuContains": [
+          "Adreno"
+        ],
+        "driverLoader": "custom",
+        "driverContains": [
+          "Turnip"
+        ]
+      },
+      "evidence": []
+    },
+    {
+      "id": "zephyr-army-tdc-thermal-30",
+      "name": "Army TDC — Estabilidade Térmica 30 FPS (GMEM)",
+      "titleIds": [
+        "454109AB"
+      ],
+      "reason": "Evita queda térmica para 10 FPS em sessões longas: combina GMEM no Turnip com trava a 30 FPS e 2 threads de pipeline para reduzir disputa de CPU e calor. Reverter para Estabilidade Máxima se houver device loss.",
+      "settings": {
+        "Vulkan|turnip_debug": "",
+        "GPU|framerate_limit": "30",
+        "GPU|guest_display_refresh_cap": "true",
+        "GPU|readback_resolve": "uma",
+        "GPU|occlusion_query": "fast",
+        "GPU|vulkan_mid_frame_submission_draws": "768",
+        "Vulkan|vulkan_pipeline_creation_threads": "2",
+        "Vulkan|vulkan_async_skip_draws": "false",
+        "Vulkan|vulkan_in_pass_resolve": "true",
+        "Vulkan|vulkan_resolve_to_texture_promote": "true",
+        "Vulkan|vulkan_resolve_to_texture": "true",
+        "Vulkan|vulkan_resolve_to_texture_serve": "true",
+        "Vulkan|vulkan_cache_texture_descriptors": "true",
+        "GPU|texture_lookup_memo": "true",
+        "Kernel|guest_scheduler": "true",
+        "CPU|collapse_memory_delay_spins": "true"
+      },
+      "requires": {
+        "gpuContains": [
+          "Adreno"
+        ],
+        "driverLoader": "custom",
+        "driverContains": [
+          "Turnip"
+        ]
+      },
+      "evidence": []
+    },
+    {
+      "id": "zephyr-army-tdc-max-stability",
+      "name": "Army TDC — Estabilidade Máxima (sysmem)",
+      "titleIds": [
+        "454109AB"
+      ],
+      "reason": "Perfil conservador contra travamentos e device loss: força sysmem no Turnip, 30 FPS, lotes menores (384 draws), 2 threads de pipeline e buffer de áudio ampliado. Use se os perfis GMEM apresentarem falhas.",
+      "settings": {
+        "Vulkan|turnip_debug": "sysmem",
+        "GPU|framerate_limit": "30",
+        "GPU|guest_display_refresh_cap": "true",
+        "GPU|readback_resolve": "uma",
+        "GPU|occlusion_query": "fast",
+        "GPU|vulkan_mid_frame_submission_draws": "384",
+        "Vulkan|vulkan_pipeline_creation_threads": "2",
+        "Vulkan|vulkan_async_skip_draws": "false",
+        "Vulkan|vulkan_in_pass_resolve": "true",
+        "Vulkan|vulkan_resolve_to_texture_promote": "true",
+        "Vulkan|vulkan_resolve_to_texture": "true",
+        "Vulkan|vulkan_resolve_to_texture_serve": "true",
+        "Vulkan|vulkan_cache_texture_descriptors": "true",
+        "GPU|texture_lookup_memo": "true",
+        "APU|apu_aaudio_buffer_bursts": "6",
+        "APU|apu_max_queued_frames": "12"
+      },
+      "requires": {
+        "gpuContains": [
+          "Adreno"
+        ]
+      },
+      "evidence": []
+    },
+    {
+      "id": "zephyr-forza-extreme-gmem",
+      "name": "Forza — Desempenho Extremo (GMEM)",
+      "titleIds": [
+        "4D5309C9",
+        "4D530AA4"
+      ],
+      "reason": "Ativa GMEM no Turnip para menor banda DDR e aquecimento reduzido, com resolves diretos em textura, cache de descritores e 3 threads de pipeline. Reverter para Estabilidade se houver device loss.",
+      "settings": {
+        "Vulkan|turnip_debug": "",
+        "GPU|framerate_limit": "60",
+        "GPU|guest_display_refresh_cap": "true",
+        "Vulkan|vulkan_pipeline_creation_threads": "3",
+        "Vulkan|vulkan_in_pass_resolve": "true",
+        "Vulkan|vulkan_resolve_to_texture_promote": "true",
+        "Vulkan|vulkan_resolve_to_texture": "true",
+        "Vulkan|vulkan_resolve_to_texture_serve": "true",
+        "Vulkan|vulkan_cache_texture_descriptors": "true",
+        "GPU|texture_lookup_memo": "true",
+        "Kernel|guest_scheduler": "true",
+        "CPU|collapse_memory_delay_spins": "true"
+      },
+      "requires": {
+        "gpuContains": [
+          "Adreno"
+        ],
+        "driverLoader": "custom",
+        "driverContains": [
+          "Turnip"
+        ]
+      },
+      "evidence": []
+    },
+    {
+      "id": "zephyr-forza-max-stability",
+      "name": "Forza — Estabilidade Máxima (sysmem)",
+      "titleIds": [
+        "4D5309C9",
+        "4D530AA4"
+      ],
+      "reason": "Perfil estável para sessões longas: sysmem no Turnip, trava em 30 FPS para controlar temperatura, 2 threads de pipeline e buffer de áudio reforçado.",
+      "settings": {
+        "Vulkan|turnip_debug": "sysmem",
+        "GPU|framerate_limit": "30",
+        "GPU|guest_display_refresh_cap": "true",
+        "Vulkan|vulkan_pipeline_creation_threads": "2",
+        "Vulkan|vulkan_in_pass_resolve": "true",
+        "Vulkan|vulkan_resolve_to_texture_promote": "true",
+        "Vulkan|vulkan_resolve_to_texture": "true",
+        "Vulkan|vulkan_resolve_to_texture_serve": "true",
+        "Vulkan|vulkan_cache_texture_descriptors": "true",
+        "GPU|texture_lookup_memo": "true",
+        "APU|apu_aaudio_buffer_bursts": "6",
+        "APU|apu_max_queued_frames": "12"
+      },
+      "requires": {
+        "gpuContains": [
+          "Adreno"
+        ]
+      },
+      "evidence": []
+    },
+    {
+      "id": "zephyr-crysis3-extreme-gmem",
+      "name": "Crysis 3 — Desempenho Extremo (GMEM)",
+      "titleIds": [
+        "4541098E"
+      ],
+      "reason": "Ativa GMEM no Turnip com resolves diretos em textura, readback UMA, memo de texturas e 3 threads de pipeline para máxima taxa de quadros. Reverter para Estabilidade se ocorrer device loss.",
+      "settings": {
+        "Vulkan|turnip_debug": "",
+        "GPU|framerate_limit": "60",
+        "GPU|guest_display_refresh_cap": "true",
+        "GPU|readback_resolve": "uma",
+        "GPU|occlusion_query": "fast",
+        "Vulkan|vulkan_pipeline_creation_threads": "3",
+        "Vulkan|vulkan_in_pass_resolve": "true",
+        "Vulkan|vulkan_resolve_to_texture_promote": "true",
+        "Vulkan|vulkan_resolve_to_texture": "true",
+        "Vulkan|vulkan_resolve_to_texture_serve": "true",
+        "Vulkan|vulkan_cache_texture_descriptors": "true",
+        "GPU|texture_lookup_memo": "true",
+        "Kernel|guest_scheduler": "true",
+        "CPU|collapse_memory_delay_spins": "true"
+      },
+      "requires": {
+        "gpuContains": [
+          "Adreno"
+        ],
+        "driverLoader": "custom",
+        "driverContains": [
+          "Turnip"
+        ]
+      },
+      "evidence": []
+    },
+    {
+      "id": "zephyr-crysis3-max-stability",
+      "name": "Crysis 3 — Estabilidade Máxima (sysmem)",
+      "titleIds": [
+        "4541098E"
+      ],
+      "reason": "Perfil estável e frio para Crysis 3: sysmem no Turnip, 30 FPS, 2 threads de pipeline e buffer de áudio ampliado contra engasgos em sessões longas.",
+      "settings": {
+        "Vulkan|turnip_debug": "sysmem",
+        "GPU|framerate_limit": "30",
+        "GPU|guest_display_refresh_cap": "true",
+        "GPU|readback_resolve": "uma",
+        "GPU|occlusion_query": "fast",
+        "Vulkan|vulkan_pipeline_creation_threads": "2",
+        "Vulkan|vulkan_in_pass_resolve": "true",
+        "Vulkan|vulkan_resolve_to_texture_promote": "true",
+        "Vulkan|vulkan_resolve_to_texture": "true",
+        "Vulkan|vulkan_resolve_to_texture_serve": "true",
+        "Vulkan|vulkan_cache_texture_descriptors": "true",
+        "GPU|texture_lookup_memo": "true",
+        "APU|apu_aaudio_buffer_bursts": "6",
+        "APU|apu_max_queued_frames": "12"
+      },
+      "requires": {
+        "gpuContains": [
+          "Adreno"
+        ]
+      },
+      "evidence": []
+    },
+    {
+      "id": "zephyr-bf3-extreme-gmem",
+      "name": "Battlefield 3 — Desempenho Extremo (GMEM)",
+      "titleIds": [
+        "45410961"
+      ],
+      "reason": "Ativa GMEM no Turnip com readback UMA, resolves diretos em textura e 3 threads de pipeline para reduzir gargalo de GPU/memória no Frostbite 2. Reverter para Estabilidade se houver device loss.",
+      "settings": {
+        "Vulkan|turnip_debug": "",
+        "GPU|framerate_limit": "60",
+        "GPU|guest_display_refresh_cap": "true",
+        "GPU|readback_resolve": "uma",
+        "GPU|occlusion_query": "fast",
+        "Vulkan|vulkan_pipeline_creation_threads": "3",
+        "Vulkan|vulkan_in_pass_resolve": "true",
+        "Vulkan|vulkan_resolve_to_texture_promote": "true",
+        "Vulkan|vulkan_resolve_to_texture": "true",
+        "Vulkan|vulkan_resolve_to_texture_serve": "true",
+        "Vulkan|vulkan_cache_texture_descriptors": "true",
+        "GPU|texture_lookup_memo": "true",
+        "Kernel|guest_scheduler": "true",
+        "CPU|collapse_memory_delay_spins": "true"
+      },
+      "requires": {
+        "gpuContains": [
+          "Adreno"
+        ],
+        "driverLoader": "custom",
+        "driverContains": [
+          "Turnip"
+        ]
+      },
+      "evidence": []
+    },
+    {
+      "id": "zephyr-bf3-max-stability",
+      "name": "Battlefield 3 — Estabilidade Máxima (sysmem)",
+      "titleIds": [
+        "45410961"
+      ],
+      "reason": "Perfil estável para Battlefield 3: força sysmem no Turnip, 30 FPS, 2 threads de pipeline e buffer de áudio ampliado para evitar travamentos e throttling térmico.",
+      "settings": {
+        "Vulkan|turnip_debug": "sysmem",
+        "GPU|framerate_limit": "30",
+        "GPU|guest_display_refresh_cap": "true",
+        "GPU|readback_resolve": "uma",
+        "GPU|occlusion_query": "fast",
+        "Vulkan|vulkan_pipeline_creation_threads": "2",
+        "Vulkan|vulkan_in_pass_resolve": "true",
+        "Vulkan|vulkan_resolve_to_texture_promote": "true",
+        "Vulkan|vulkan_resolve_to_texture": "true",
+        "Vulkan|vulkan_resolve_to_texture_serve": "true",
+        "Vulkan|vulkan_cache_texture_descriptors": "true",
+        "GPU|texture_lookup_memo": "true",
+        "APU|apu_aaudio_buffer_bursts": "6",
+        "APU|apu_max_queued_frames": "12"
+      },
+      "requires": {
+        "gpuContains": [
+          "Adreno"
+        ]
+      },
+      "evidence": []
+    },
+    {
+      "id": "zephyr-bo2-max-stability",
+      "name": "Black Ops II — Estabilidade Máxima (sysmem)",
+      "titleIds": [
+        "415608C3"
+      ],
+      "reason": "Perfil recomendado de estabilidade para Black Ops II no Turnip: mantém sysmem contra device loss, decodificador XMA clássico, 3 threads de pipeline e buffer de áudio reforçado.",
+      "settings": {
+        "Vulkan|turnip_debug": "sysmem",
+        "GPU|framerate_limit": "60",
+        "GPU|guest_display_refresh_cap": "true",
+        "Vulkan|vulkan_pipeline_creation_threads": "3",
+        "Vulkan|vulkan_cache_texture_descriptors": "true",
+        "GPU|texture_lookup_memo": "true",
+        "APU|xma_decoder": "old",
+        "APU|apu_aaudio_buffer_bursts": "6",
+        "APU|apu_max_queued_frames": "12"
+      },
+      "requires": {
+        "gpuContains": [
+          "Adreno"
         ]
       },
       "evidence": []

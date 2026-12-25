@@ -73,12 +73,25 @@ struct CP {
  uint32_t wrm_log_left_=0,read_ptr_index_=12;std::atomic<uint32_t>write_ptr_index_{13};std::atomic<bool>paused_{true};bool worker_running_=true;
  bool debug_markers_enabled(){return false;}template<class...T>void InsertDebugMarker(T...){}
  bool MemexportReadbacksPending(){return false;}
+ uint32_t deferred_fence_addr_=0;
+ uint32_t deferred_fence_flushes_=0;
+ bool HasDeferredFenceWriteAt(uint32_t addr) const {
+   return deferred_fence_addr_ != 0 && deferred_fence_addr_ == addr;
+ }
  void AwaitMemexportForCoherency(uint32_t address,uint32_t bytes){
    assert(address==0x1000 && bytes==sizeof(uint32_t));
    ++coherency_checks;
  }
  void MakeCoherent(){}
- bool AwaitMemexportReadbacks(const char*){return false;}
+ bool AwaitMemexportReadbacks(const char*){
+   if (deferred_fence_addr_ != 0) {
+     deferred_fence_addr_ = 0;
+     ++deferred_fence_flushes_;
+     guest_value = 0xABCD0007;
+     return true;
+   }
+   return false;
+ }
  uint64_t FrameWaitBegin(){return 0;}static uint64_t FrameStatsNow(){return now;}
  void WrmWriterArm(uint32_t){}std::string WrmWriterTake(){return {};}
  void PrepareForWait(){}void ReturnFromWait(){}void FrameStatsEndWaitRegMem(uint64_t){}
@@ -162,6 +175,16 @@ int main(){
    assert(cp.ExecutePacketType3_WAIT_REG_MEM(0,5));
    assert(writebacks.empty() && polls==3);
  }
+
+ // A deferred fence targeting the polled address must flush before checking
+ // guest memory so WAIT_REG_MEM does not stall on its own deferred write.
+ cp.worker_running_=true;
+ reset();
+ cp.deferred_fence_addr_=0x1000;
+ cp.reader_={wait_data};
+ assert(cp.ExecutePacketType3_WAIT_REG_MEM(0,5));
+ assert(cp.deferred_fence_flushes_==1 && cp.deferred_fence_addr_==0);
+ assert(polls==0 && guest_value==0xABCD0007);
 
  // Shutdown must stop short spin waits too, without claiming ring space.
  cp.primary_buffer_active_=true;

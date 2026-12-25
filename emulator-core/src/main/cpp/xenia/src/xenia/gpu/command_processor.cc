@@ -211,6 +211,15 @@ DEFINE_bool(
     "GPU");
 
 DEFINE_bool(
+    memexport_defer_fences, false,
+    "Queue GPU-to-guest-memory fence writes behind pending deferred memexport "
+    "readbacks instead of stalling the GPU command processor thread on every "
+    "fence. Queued fences are published in FIFO order as soon as the memexport "
+    "submission retires, or drained immediately if the command stream reads a "
+    "queued fence address or runs out of commands.",
+    "GPU");
+
+DEFINE_bool(
     precise_interpolation, true,
     "Manually interpolate pixel shader inputs with barycentric coordinates to "
     "exactly match the guest and avoid hardware interpolation precision "

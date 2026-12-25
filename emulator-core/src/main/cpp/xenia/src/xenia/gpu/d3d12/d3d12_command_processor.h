@@ -811,6 +811,9 @@ class D3D12CommandProcessor final : public CommandProcessor {
   // backend as a class-body fragment so each backend gets its own non-virtual,
   // inlinable copy. Requires <array> and SharedMemory, both included above.
   bool TryAwaitMemexportReadbacksForRange(uint32_t, uint32_t) { return false; }
+  bool AwaitPendingMemexportSubmissions() {
+    return AwaitAllQueueOperationsCompletion();
+  }
 #include "../command_processor_memexport.inc"
 
   // Backend-agnostic resolve read-watch consumption tracking, shared with the

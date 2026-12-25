@@ -823,7 +823,8 @@ bool COMMAND_PROCESSOR::ExecutePacketType3_INTERRUPT(
   // The handler runs as if everything before this point in the command stream
   // is done, so export output it may read has to be in guest RAM first.
   if (cvars::memexport_await_fences ||
-      COMMAND_PROCESSOR::MemexportReadbacksPending()) {
+      COMMAND_PROCESSOR::MemexportReadbacksPending() ||
+      HasDeferredFenceWrites()) {
     COMMAND_PROCESSOR::AwaitMemexportForFence("interrupt");
   }
 
@@ -978,6 +979,10 @@ bool COMMAND_PROCESSOR::ExecutePacketType3_WAIT_REG_MEM(
   uint64_t stall_begin_ns = 0;
   uint64_t stall_report_ns = 0;
   uint32_t stall_probe = 0;
+
+  if (is_memory && HasDeferredFenceWriteAt(poll_reg_addr)) {
+    COMMAND_PROCESSOR::AwaitMemexportReadbacks("memory wait deferred fence");
+  }
 
   do {
     // Both short spinning waits and long waits must unblock shutdown, even
@@ -1171,8 +1176,15 @@ bool COMMAND_PROCESSOR::ExecutePacketType3_REG_TO_MEM(
   auto endianness = static_cast<xenos::Endian>(mem_addr & 0x3);
   mem_addr &= ~0x3;
   reg_val = GpuSwap(reg_val, endianness);
-  xe::store(memory_->TranslatePhysical(mem_addr), reg_val);
-  trace_writer_.WriteMemoryWrite(CpuToGpu(mem_addr), 4);
+  if (cvars::memexport_defer_fences &&
+      (COMMAND_PROCESSOR::MemexportReadbacksPending() ||
+       HasDeferredFenceWrites())) {
+    EnqueueDeferredFenceWrite(mem_addr, memory_->TranslatePhysical(mem_addr),
+                              reg_val);
+  } else {
+    xe::store(memory_->TranslatePhysical(mem_addr), reg_val);
+    trace_writer_.WriteMemoryWrite(CpuToGpu(mem_addr), 4);
+  }
 
   return true;
 }
@@ -1180,8 +1192,13 @@ XE_NOINLINE
 bool COMMAND_PROCESSOR::ExecutePacketType3_MEM_WRITE(
     uint32_t packet, uint32_t count) XE_RESTRICT {
   uint32_t write_addr = reader_.ReadAndSwap<uint32_t>();
-  if (count > 1 && (cvars::memexport_await_fences ||
-                    COMMAND_PROCESSOR::MemexportReadbacksPending())) {
+  const bool defer_write =
+      count > 1 && cvars::memexport_defer_fences &&
+      (COMMAND_PROCESSOR::MemexportReadbacksPending() ||
+       HasDeferredFenceWrites());
+  if (!defer_write && count > 1 &&
+      (cvars::memexport_await_fences ||
+       COMMAND_PROCESSOR::MemexportReadbacksPending())) {
     COMMAND_PROCESSOR::AwaitMemexportForFence("memory write");
   }
 
@@ -1196,11 +1213,18 @@ bool COMMAND_PROCESSOR::ExecutePacketType3_MEM_WRITE(
     auto endianness = static_cast<xenos::Endian>(write_addr & 0x3);
     auto addr = write_addr & ~0x3;
     write_data = GpuSwap(write_data, endianness);
-    xe::store(memory_->TranslatePhysical(addr), write_data);
-    trace_writer_.WriteMemoryWrite(CpuToGpu(addr), 4);
+    if (defer_write) {
+      EnqueueDeferredFenceWrite(addr, memory_->TranslatePhysical(addr),
+                                write_data);
+    } else {
+      xe::store(memory_->TranslatePhysical(addr), write_data);
+      trace_writer_.WriteMemoryWrite(CpuToGpu(addr), 4);
+    }
     write_addr += 4;
   }
-  NotifyGuestGpuProgress();
+  if (!defer_write) {
+    NotifyGuestGpuProgress();
+  }
 
   return true;
 }
@@ -1229,6 +1253,9 @@ bool COMMAND_PROCESSOR::ExecutePacketType3_COND_WRITE(
     // Memory.
     auto endianness = static_cast<xenos::Endian>(poll_reg_addr & 0x3);
     poll_reg_addr &= ~0x3;
+    if (HasDeferredFenceWriteAt(poll_reg_addr)) {
+      COMMAND_PROCESSOR::AwaitMemexportReadbacks("cond write deferred fence");
+    }
     trace_writer_.WriteMemoryRead(CpuToGpu(poll_reg_addr), 4);
     value = xe::load<uint32_t>(memory_->TranslatePhysical(poll_reg_addr));
     value = GpuSwap(value, endianness);
@@ -1252,8 +1279,16 @@ bool COMMAND_PROCESSOR::ExecutePacketType3_COND_WRITE(
       auto endianness = static_cast<xenos::Endian>(write_reg_addr & 0x3);
       write_reg_addr &= ~0x3;
       write_data = GpuSwap(write_data, endianness);
-      xe::store(memory_->TranslatePhysical(write_reg_addr), write_data);
-      trace_writer_.WriteMemoryWrite(CpuToGpu(write_reg_addr), 4);
+      if (cvars::memexport_defer_fences &&
+          (COMMAND_PROCESSOR::MemexportReadbacksPending() ||
+           HasDeferredFenceWrites())) {
+        EnqueueDeferredFenceWrite(write_reg_addr,
+                                  memory_->TranslatePhysical(write_reg_addr),
+                                  write_data);
+      } else {
+        xe::store(memory_->TranslatePhysical(write_reg_addr), write_data);
+        trace_writer_.WriteMemoryWrite(CpuToGpu(write_reg_addr), 4);
+      }
     } else {
       // Register.
       COMMAND_PROCESSOR::WriteRegister(write_reg_addr, write_data);
@@ -1286,8 +1321,13 @@ bool COMMAND_PROCESSOR::ExecutePacketType3_EVENT_WRITE(
     // value would deadlock with the command processor idle.
     uint32_t address = reader_.ReadAndSwap<uint32_t>();
     uint32_t value = reader_.ReadAndSwap<uint32_t>();
-    if (cvars::memexport_await_fences ||
-        COMMAND_PROCESSOR::MemexportReadbacksPending()) {
+    const bool defer_write =
+        cvars::memexport_defer_fences &&
+        (COMMAND_PROCESSOR::MemexportReadbacksPending() ||
+         HasDeferredFenceWrites());
+    if (!defer_write &&
+        (cvars::memexport_await_fences ||
+         COMMAND_PROCESSOR::MemexportReadbacksPending())) {
       COMMAND_PROCESSOR::AwaitMemexportForFence("event write fence");
     }
     XELOGI("EVENT_WRITE fence: initiator={:02X} address={:08X} value={:08X}",
@@ -1307,9 +1347,13 @@ bool COMMAND_PROCESSOR::ExecutePacketType3_EVENT_WRITE(
             memory_->TranslateVirtual(0x7F000000 + writeback_offset);
       }
     }
-    xe::store(write_destination, data_value);
-    trace_writer_.WriteMemoryWrite(CpuToGpu(address), 4);
-    NotifyGuestGpuProgress();
+    if (defer_write) {
+      EnqueueDeferredFenceWrite(address, write_destination, data_value);
+    } else {
+      xe::store(write_destination, data_value);
+      trace_writer_.WriteMemoryWrite(CpuToGpu(address), 4);
+      NotifyGuestGpuProgress();
+    }
   } else {
     // Unknown form.
     assert_always();
@@ -1336,9 +1380,16 @@ bool COMMAND_PROCESSOR::ExecutePacketType3_EVENT_WRITE_SHD(
   COMMAND_PROCESSOR::WriteEventInitiator(event_type);
 
   // The guest treats this fence as "the GPU is done", so any export output it
-  // is about to read has to be in guest RAM first.
-  if (cvars::memexport_await_fences ||
-      COMMAND_PROCESSOR::MemexportReadbacksPending()) {
+  // is about to read has to be in guest RAM first. When memexport_defer_fences
+  // is enabled, queue the fence behind the pending memexport submission so the
+  // command processor keeps recording in parallel with the GPU.
+  const bool defer_write =
+      cvars::memexport_defer_fences &&
+      (COMMAND_PROCESSOR::MemexportReadbacksPending() ||
+       HasDeferredFenceWrites());
+  if (!defer_write &&
+      (cvars::memexport_await_fences ||
+       COMMAND_PROCESSOR::MemexportReadbacksPending())) {
     COMMAND_PROCESSOR::AwaitMemexportForFence("fence");
   }
 
@@ -1366,9 +1417,13 @@ bool COMMAND_PROCESSOR::ExecutePacketType3_EVENT_WRITE_SHD(
           memory_->TranslateVirtual(0x7F000000 + writeback_offset);
     }
   }
-  xe::store(write_destination, data_value);
-  trace_writer_.WriteMemoryWrite(CpuToGpu(address), 4);
-  NotifyGuestGpuProgress();
+  if (defer_write) {
+    EnqueueDeferredFenceWrite(address, write_destination, data_value);
+  } else {
+    xe::store(write_destination, data_value);
+    trace_writer_.WriteMemoryWrite(CpuToGpu(address), 4);
+    NotifyGuestGpuProgress();
+  }
   return true;
 }
 
