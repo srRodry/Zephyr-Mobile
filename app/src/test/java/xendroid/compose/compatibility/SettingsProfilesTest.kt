@@ -212,7 +212,7 @@ class SettingsProfilesTest {
         assertEquals(4, army.size)
         army.forEach { assertEquals(listOf("454109AB"), it.profile.titleIds) }
         assertEquals(
-            setOf("zephyr-army-tdc-balanced", "zephyr-army-tdc-extreme-gmem", "zephyr-army-tdc-thermal-30", "zephyr-army-tdc-max-stability"),
+            setOf("zephyr-army-tdc-balanced", "zephyr-army-tdc-extreme-sysmem", "zephyr-army-tdc-thermal-30", "zephyr-army-tdc-max-stability"),
             army.map { it.profile.id }.toSet(),
         )
         val memo = parsed.profiles.filter { it.profile.id.startsWith("zephyr-edge30-round3-memo-") }

@@ -195,11 +195,11 @@
     },
     {
       "id": "zephyr-army-tdc-balanced",
-      "name": "Army TDC — Desempenho + Estabilidade (Padrão)",
+      "name": "Army TDC — Desempenho + Estabilidade 30 FPS (Padrão)",
       "titleIds": [
         "454109AB"
       ],
-      "reason": "Perfil equilibrado para Army TDC: mantém sysmem estável, resolves diretos em textura, trava em 30 FPS para conter aquecimento e 3 threads de pipeline. Limpe o cache de shaders na primeira execução.",
+      "reason": "Perfil equilibrado validado no Edge 30 Ultra: mantém sysmem estável, trava em 30 FPS para conter aquecimento, lotes de 768 draws (6–7 submits/frame) e 3 threads de pipeline. Limpe o cache de shaders na primeira execução.",
       "settings": {
         "Vulkan|turnip_debug": "sysmem",
         "GPU|framerate_limit": "30",
@@ -226,14 +226,14 @@
       "evidence": []
     },
     {
-      "id": "zephyr-army-tdc-extreme-gmem",
-      "name": "Army TDC — Desempenho Extremo (GMEM)",
+      "id": "zephyr-army-tdc-extreme-sysmem",
+      "name": "Army TDC — Desempenho Máximo 60 FPS (sysmem)",
       "titleIds": [
         "454109AB"
       ],
-      "reason": "Desempenho máximo e menor banda DDR no Turnip: ativa renderização em tiles GMEM (turnip_debug vazio), libera limite para 60 FPS e mantém resolves diretos em textura. Reverter para Estabilidade se houver device loss.",
+      "reason": "Desempenho máximo estável no Turnip sem device loss: usa sysmem, libera limite para 60 FPS, lotes de 768 draws e resolves diretos em textura. Se aquecer em sessões longas, troque para Estabilidade Térmica 30 FPS.",
       "settings": {
-        "Vulkan|turnip_debug": "",
+        "Vulkan|turnip_debug": "sysmem",
         "GPU|framerate_limit": "60",
         "GPU|guest_display_refresh_cap": "true",
         "GPU|readback_resolve": "uma",
@@ -253,23 +253,19 @@
       "requires": {
         "gpuContains": [
           "Adreno"
-        ],
-        "driverLoader": "custom",
-        "driverContains": [
-          "Turnip"
         ]
       },
       "evidence": []
     },
     {
       "id": "zephyr-army-tdc-thermal-30",
-      "name": "Army TDC — Estabilidade Térmica 30 FPS (GMEM)",
+      "name": "Army TDC — Estabilidade Térmica 30 FPS (sysmem)",
       "titleIds": [
         "454109AB"
       ],
-      "reason": "Evita queda térmica para 10 FPS em sessões longas: combina GMEM no Turnip com trava a 30 FPS e 2 threads de pipeline para reduzir disputa de CPU e calor. Reverter para Estabilidade Máxima se houver device loss.",
+      "reason": "Evita throttling térmico em sessões longas sem device loss: combina sysmem estável, trava em 30 FPS, lotes de 768 draws e 2 threads de pipeline para reduzir disputa de CPU e calor.",
       "settings": {
-        "Vulkan|turnip_debug": "",
+        "Vulkan|turnip_debug": "sysmem",
         "GPU|framerate_limit": "30",
         "GPU|guest_display_refresh_cap": "true",
         "GPU|readback_resolve": "uma",
@@ -289,10 +285,6 @@
       "requires": {
         "gpuContains": [
           "Adreno"
-        ],
-        "driverLoader": "custom",
-        "driverContains": [
-          "Turnip"
         ]
       },
       "evidence": []

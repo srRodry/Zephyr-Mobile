@@ -159,10 +159,10 @@ int main() {
  Var<bool> accurate_resolve, destination_packing, integer_fetch, frame_timing, pass_timing;
  Var<bool> selective_readback, neutralize_ssao, unorm8_precision, sanitize_hdr, range_coherency;
  Var<bool> early_submit, callsites, selective_refresh, float_filter, direct_delta;
- Var<bool> preserve_gpu, load_to_image, resolve_to_tex, clear_in_pass, partial_reload;
- Var<bool> depth_4x_as_1x, samples_as_pixels, implicit_lod, wrm_backoff;
+ Var<bool> mul_zero_bits, resolve_to_tex, partial_reload;
+ Var<bool> depth_4x_as_1x, samples_as_pixels, wrm_backoff;
  Var<int64_t> slow_submission, drain_window, drain_draws, mid_draws;
- Var<int64_t> ps_relaxed, vs_relaxed, yield_sleep, wrm_backoff_max;
+ Var<int64_t> yield_sleep, wrm_backoff_max;
  Var<std::string> resolve, visibility;
  std::unordered_map<std::string, cvar::IConfigVar*> variables{{"clear_memory_page_state", &refresh}};
  cvar::ConfigVars = &variables;
@@ -189,16 +189,11 @@ int main() {
                    {"vulkan_army_tdc_neutralize_ssao", &neutralize_ssao},
                    {"vulkan_sanitize_host_7e3_exports", &sanitize_hdr},
                    {"spirv_texture_unorm8_precision", &unorm8_precision},
-                   {"shared_memory_preserve_gpu_writes", &preserve_gpu},
-                   {"vulkan_texture_load_to_image", &load_to_image},
+                   {"spirv_multiply_zero_test_on_bits", &mul_zero_bits},
                    {"vulkan_direct_host_resolve_to_texture", &resolve_to_tex},
-                   {"vulkan_resolve_clear_in_guest_pass", &clear_in_pass},
                    {"texture_partial_reload", &partial_reload},
                    {"vulkan_depth_4x_as_1x", &depth_4x_as_1x},
                    {"vulkan_samples_as_pixels_simple_ps", &samples_as_pixels},
-                   {"spirv_texture_implicit_lod", &implicit_lod},
-                   {"spirv_ps_relaxed_math", &ps_relaxed},
-                   {"spirv_vs_relaxed_math", &vs_relaxed},
                    {"guest_yield_sleep_us", &yield_sleep},
                    {"wait_reg_mem_backoff", &wrm_backoff},
                    {"wait_reg_mem_backoff_max_us", &wrm_backoff_max},
@@ -228,7 +223,7 @@ int main() {
                    {"readback_resolve_uma_read_watch_min_kb", &threshold}});
  assert(xe::game_quirks::Apply(0x4D5307F1) == 2);
  assert(terrain.current && threshold.current == 64);
- assert(xe::game_quirks::Apply(0x454109AB) == 38);
+ assert(xe::game_quirks::Apply(0x454109AB) == 33);
  assert(!selective_refresh.writes && direct_delta.writes == 1 && direct_delta.current);
  assert(!float_filter.writes);
  assert(visibility.current == "fast");
@@ -242,11 +237,10 @@ int main() {
  assert(range_coherency.writes == 1 && range_coherency.current);
  assert(early_submit.writes == 1 && early_submit.current);
  assert(slow_submission.writes == 1 && slow_submission.current == 0);
- assert(selective_readback.current && neutralize_ssao.current && unorm8_precision.current && unorm8_precision.writes == 1);
+ assert(selective_readback.current && neutralize_ssao.current && !unorm8_precision.current && unorm8_precision.writes == 1);
  assert(accurate_resolve.current && destination_packing.current && integer_fetch.current);
- assert(preserve_gpu.current && load_to_image.current && resolve_to_tex.current && clear_in_pass.current);
- assert(partial_reload.current && depth_4x_as_1x.current && samples_as_pixels.current && implicit_lod.current);
- assert(ps_relaxed.current == 3 && vs_relaxed.current == 1 && yield_sleep.current == 50);
+ assert(mul_zero_bits.current && resolve_to_tex.current && partial_reload.current);
+ assert(depth_4x_as_1x.current && samples_as_pixels.current && yield_sleep.current == 50);
  assert(wrm_backoff.current && wrm_backoff_max.current == 200);
  assert(frame_timing.writes == 1 && !frame_timing.current && pass_timing.writes == 1 && !pass_timing.current);
  assert(exports.current && fences.current && resolve.current == "uma");

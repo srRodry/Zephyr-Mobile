@@ -4075,7 +4075,9 @@ bool VulkanRenderTargetCache::Resolve(
           }
         }
       }
-      if (!copied && cvars::vulkan_direct_host_resolve &&
+      if (!copied &&
+          (cvars::vulkan_direct_host_resolve ||
+           cvars::vulkan_direct_host_resolve_to_texture) &&
           !(draw_resolution_scaled && copy_native) &&
           copy_shader != draw_util::ResolveCopyShaderIndex::kUnknown) {
         copied = TryDirectHostResolveCopy(
