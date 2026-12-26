@@ -31,9 +31,9 @@ class SettingsSchemaTest {
     // Includes disjoint memexport barriers and structured shader jumps from beta1.
     // Display|host_present_from_non_ui_thread is intentionally absent (forced true natively).
     @Test fun total_entry_count_is_178() {
-        assertEquals(178, all.size)
+        assertEquals(179, all.size)
         assertEquals(
-            178,
+            179,
             all.count { it is Setting.Bool } + all.count { it is Setting.IntRange } +
                 all.count { it is Setting.ListChoice } + all.count { it is Setting.Action } + all.count { it is Setting.Text },
         )
@@ -42,7 +42,7 @@ class SettingsSchemaTest {
     @Test fun counts_by_type_match_verified_inventory() {
         assertEquals(124, all.count { it is Setting.Bool })        // Includes the two beta1 experiments and round3 texture memo.
         assertEquals(20, all.count { it is Setting.IntRange })     // 14 + 6 new
-        assertEquals(30, all.count { it is Setting.ListChoice })   // 27 + 3 new
+        assertEquals(31, all.count { it is Setting.ListChoice })   // 27 + 3 new + spin_park_mode
         assertEquals(2, all.count { it is Setting.Action })
         assertEquals(2, all.count { it is Setting.Text })          // launch_module, cl
     }
