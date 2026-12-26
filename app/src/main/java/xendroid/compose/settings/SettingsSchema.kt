@@ -274,6 +274,8 @@ object SettingsSchema {
             b("CPU", "collapse_memory_delay_spins", "Collapse memory delay countdowns", true),
             b("CPU", "log_delay_collapse_rejects", "Log delay-collapse rejects", false),
             b("CPU", "log_safepoint_pc", "Record safepoint addresses (wedge diagnosis)", false),
+            // a64_seq_memory: 1 parks only per-game quirk functions and 2 only measures.
+            l("CPU", "spin_park_mode", "Battery saver for CPU waits", "0", "0" to "Off", "3" to "On"),
         )),
 
         SettingsCategory("Logging", listOf(

@@ -130,6 +130,7 @@ object SettingCatalog {
             e("Vulkan|vulkan_allow_reverse_z", X, isNew = true),
             e("Kernel|stack_size_multiplier_hack", X, isNew = true),
             e("CPU|collapse_memory_delay_spins", X),
+            e("CPU|spin_park_mode", A, isNew = true, dependsOn = "Kernel|guest_scheduler" to "true"),
             e("GPU|depth_float24_round", X),
             e("GPU|depth_transfer_not_equal_test", X),
             e("GPU|half_pixel_offset", X),

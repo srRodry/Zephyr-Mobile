@@ -46,6 +46,7 @@ import xendroid.compose.core.presentSubmissionRate
 import xendroid.compose.core.HudDetail
 import xendroid.compose.core.HudMetric
 import xendroid.compose.core.PerformancePanel
+import xendroid.compose.core.SocThermometer
 import xendroid.compose.core.HudEdge
 import xendroid.compose.core.HudLayout
 import xendroid.compose.core.HudLook
@@ -181,25 +182,8 @@ private fun readBatterySample(context: Context): BatterySample? {
         voltageRaw = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0),
         currentRaw = manager?.getLongProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) ?: Long.MIN_VALUE,
         chargeRaw = manager?.getLongProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER) ?: Long.MIN_VALUE,
-        minutesToFull = manager?.computeChargeTimeRemaining()?.takeIf { it >= 0 }?.let { (it / 60_000).toInt() },
+        minutesToFull = BatteryReadout.minutesToFull(manager?.computeChargeTimeRemaining()),
     )
-}
-
-// Probe once per active HUD configuration. A denied zone must not hide the others.
-private fun findComputeSensors(): List<File> =
-    runCatching { File("/sys/class/thermal").listFiles() }.getOrNull().orEmpty()
-        .filter { it.name.startsWith("thermal_zone") }
-        .mapNotNull { zone ->
-            val type = runCatching { File(zone, "type").readText().trim().lowercase(Locale.US) }
-                .getOrNull() ?: return@mapNotNull null
-            if (listOf("batt", "chg", "charger", "skin", "usb").any { it in type }) return@mapNotNull null
-            if (type.contains("cpu") || type.contains("gpu") || type == "soc" || type.startsWith("soc-thermal"))
-                File(zone, "temp") else null
-        }
-
-private fun computeTemperature(file: File): Float? {
-    val raw = runCatching { file.readText().trim().toFloatOrNull() }.getOrNull() ?: return null
-    return (if (raw > 1000f) raw / 1000f else raw).takeIf { it in 10f..115f }
 }
 
 /** 15g: the HUD's place, size and look in its preferences ([HudPlacements]' keys). */
@@ -334,7 +318,7 @@ fun FpsOverlay(
             session.hostPresentSubmissionCount() else 0L
         presentSubmissionsPerSecond = null
         var previousPresentNs = previousWallNs
-        val sensors by lazy { findComputeSensors() }
+        val thermometer = SocThermometer()
         var gpuSource: GpuSource? = null
         var gpuSourceSearched = false
         var tick = 0L
@@ -416,7 +400,7 @@ fun FpsOverlay(
                 // sensors share the fuel gauge's 1 Hz cadence and keep the last sample.
                 val slowSample = tick % pollHz.coerceIn(1, 10) == 0L
                 val bTemp = if (HudMetric.BATTERY_TEMPERATURE in metrics && slowSample) readBatteryTemperature(context) else batTemp
-                val sTemp = if (HudMetric.SOC_TEMPERATURE in metrics && slowSample) sensors.mapNotNull(::computeTemperature).maxOrNull() else socTemp
+                val sTemp = if (HudMetric.SOC_TEMPERATURE in metrics && slowSample) thermometer.read() else socTemp
                 val ram = if (HudMetric.RAM in metrics && slowSample) readRamUsage(context) else (ramUsed to ramTotal)
                 // The fuel gauge once a second: four binder calls are not worth 4 Hz.
                 if (metrics.any { it in POWER_METRICS } && tick % pollHz.coerceIn(1, 10) == 0L) {

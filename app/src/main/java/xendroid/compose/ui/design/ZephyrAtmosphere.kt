@@ -42,33 +42,43 @@ fun Modifier.zephyrBackdrop(animated: Boolean = true): Modifier {
         }
     }
     return drawWithCache {
-        val base = Brush.verticalGradient(listOf(c.bg, c.dyn, c.bg))
-        val center = Offset(size.width * .78f, size.height * .31f)
-        val radius = size.maxDimension.coerceAtLeast(1f) * .48f
-        val glow = Brush.radialGradient(
-            listOf(c.acc.copy(alpha = .19f), Color.Transparent), center, radius)
+        val base = Brush.verticalGradient(listOf(c.bg, c.dyn.copy(alpha = .78f), c.bg))
+        val primaryCenter = Offset(size.width * .78f, size.height * .26f)
+        val secondaryCenter = Offset(size.width * .16f, size.height * .82f)
+        val radius = size.maxDimension.coerceAtLeast(1f) * .52f
+        val primaryGlow = Brush.radialGradient(
+            listOf(c.acc.copy(alpha = .20f), c.acc.copy(alpha = .05f), Color.Transparent),
+            primaryCenter, radius,
+        )
+        val counterGlow = Brush.radialGradient(
+            listOf(c.dyn.copy(alpha = .55f), Color.Transparent),
+            secondaryCenter, radius * .85f,
+        )
         val stroke = Stroke(.8.dp.toPx())
         onDrawBehind {
             drawRect(base)
             val progress = phase.value
-            drawRect(glow, alpha = progress)
+            drawRect(counterGlow, alpha = progress)
+            drawRect(primaryGlow, alpha = progress)
             for (ring in 1..3) {
-                drawCircle(c.acc.copy(alpha = .075f * progress),
-                    radius * (.24f * ring + .05f * progress), center, style = stroke)
+                drawCircle(c.acc.copy(alpha = (.085f - .015f * ring) * progress),
+                    radius * (.23f * ring + .05f * progress), primaryCenter, style = stroke)
             }
         }
     }
 }
 
-/** Shared surface for cards, navigation and settings. */
+/** Shared surface for cards, navigation and settings with subtle specular top edge. */
 @Composable
 fun Modifier.zephyrSurface(shape: Shape = ZephyrPanelShape, emphasized: Boolean = false): Modifier {
     val c = Xd.colors
     val top = if (emphasized) c.s3 else c.s2
-    val edge = if (emphasized) c.acc.copy(alpha = .47f) else c.line2.copy(alpha = .56f)
+    val bottom = if (emphasized) lerp(c.s2, c.s1, .65f) else c.s1
+    val topEdge = if (emphasized) c.acc.copy(alpha = .62f) else c.chrome.copy(alpha = .22f)
+    val midEdge = if (emphasized) c.acc.copy(alpha = .28f) else c.line2.copy(alpha = .45f)
     return clip(shape)
-        .background(Brush.verticalGradient(listOf(top, c.s1)))
-        .border(1.dp, Brush.verticalGradient(listOf(edge, c.line)), shape)
+        .background(Brush.verticalGradient(listOf(top, bottom)))
+        .border(1.dp, Brush.verticalGradient(listOf(topEdge, midEdge, c.line)), shape)
 }
 
 /** Shared Zephyr-Mobile emblem, without a second decorative ring or runtime animation. */
@@ -82,6 +92,6 @@ fun ZephyrOrbitMark(size: Dp = 44.dp, modifier: Modifier = Modifier) {
 fun ZephyrChromeDivider(modifier: Modifier = Modifier) {
     val c = Xd.colors
     Box(modifier.fillMaxWidth().height(1.dp).background(Brush.horizontalGradient(
-        listOf(c.line, c.chrome.copy(alpha = .38f), c.line),
+        listOf(Color.Transparent, c.line2.copy(alpha = .55f), c.chrome.copy(alpha = .46f), c.line2.copy(alpha = .55f), Color.Transparent),
     )))
 }

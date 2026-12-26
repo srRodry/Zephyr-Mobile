@@ -77,11 +77,11 @@ data class XdColors(
         // Zephyr-Mobile: navy surfaces, cyan actions and neutral foregrounds.
         // Keep semantic compatibility colors independent of branding.
         val Touch = XdColors(
-            bg = Color(0xFF070F19), s1 = Color(0xFF101D2C), s2 = Color(0xFF162637), s3 = Color(0xFF1B3147),
-            s4 = Color(0xFF223B51), sheet = Color(0xFF0D1A30),
-            line = Color(0xFF263A56), line2 = Color(0xFF577494),
-            fg = Color(0xFFF1F7FF), fg2 = Color(0xFFCBD9EA), fg3 = Color(0xFFACBED3),
-            acc = Color(0xFF71D9FF), onAcc = Color(0xFF051924), dyn = Color(0xFF102B43), controller = false,
+            bg = Color(0xFF060C15), s1 = Color(0xFF0E1A2A), s2 = Color(0xFF142436), s3 = Color(0xFF1A3046),
+            s4 = Color(0xFF213C55), sheet = Color(0xFF0B172B),
+            line = Color(0xFF233852), line2 = Color(0xFF5C7DA1),
+            fg = Color(0xFFF3F8FF), fg2 = Color(0xFFCEDCEF), fg3 = Color(0xFFABBED6),
+            acc = Color(0xFF72DCFF), onAcc = Color(0xFF041721), dyn = Color(0xFF0E2943), controller = false,
         )
         // Input method never changes the visual identity: both modes share the same tokens.
         val Green = Touch.copy(

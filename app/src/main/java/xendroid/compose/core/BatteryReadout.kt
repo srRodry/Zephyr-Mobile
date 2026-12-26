@@ -45,6 +45,10 @@ object BatteryReadout {
     fun duration(minutes: Int): String =
         if (minutes < 60) "$minutes min" else "${minutes / 60} h ${"%02d".format(Locale.ROOT, minutes % 60)} min"
 
+    /** Minutes left to full charge; hides 0 and negative values reported when full or unknown. */
+    fun minutesToFull(remainingMs: Long?): Int? =
+        remainingMs?.takeIf { it > 0L }?.let { ((it + 59_999L) / 60_000L).toInt().coerceAtLeast(1) }
+
     /** "PWR 7.4 W · BAT 62% ~1 h 40 min" or "PWR plugged in · BAT 62% full in 45 min". */
     fun line(watts: Double?, percent: Int?, pluggedIn: Boolean, minutesLeft: Int?, minutesToFull: Int?): String {
         val power = when {
