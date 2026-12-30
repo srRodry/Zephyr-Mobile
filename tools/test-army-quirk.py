@@ -223,7 +223,7 @@ int main() {
                    {"readback_resolve_uma_read_watch_min_kb", &threshold}});
  assert(xe::game_quirks::Apply(0x4D5307F1) == 2);
  assert(terrain.current && threshold.current == 64);
- assert(xe::game_quirks::Apply(0x454109AB) == 33);
+ assert(xe::game_quirks::Apply(0x454109AB) == 30);
  assert(!selective_refresh.writes && direct_delta.writes == 1 && direct_delta.current);
  assert(!float_filter.writes);
  assert(visibility.current == "fast");
@@ -237,10 +237,10 @@ int main() {
  assert(range_coherency.writes == 1 && range_coherency.current);
  assert(early_submit.writes == 1 && early_submit.current);
  assert(slow_submission.writes == 1 && slow_submission.current == 0);
- assert(selective_readback.current && neutralize_ssao.current && unorm8_precision.current && unorm8_precision.writes == 1);
+ assert(selective_readback.current && neutralize_ssao.current && !unorm8_precision.current && unorm8_precision.writes == 1);
  assert(accurate_resolve.current && destination_packing.current && integer_fetch.current);
- assert(mul_zero_bits.current && resolve_to_tex.current && partial_reload.current);
- assert(!depth_4x_as_1x.current && depth_4x_as_1x.writes == 1 && !samples_as_pixels.current && samples_as_pixels.writes == 1 && yield_sleep.current == 50);
+ assert(!mul_zero_bits.writes && !resolve_to_tex.writes && !partial_reload.writes);
+ assert(depth_4x_as_1x.current && depth_4x_as_1x.writes == 1 && samples_as_pixels.current && samples_as_pixels.writes == 1 && yield_sleep.current == 50);
  assert(wrm_backoff.current && wrm_backoff_max.current == 200);
  assert(frame_timing.writes == 1 && !frame_timing.current && pass_timing.writes == 1 && !pass_timing.current);
  assert(exports.current && fences.current && resolve.current == "uma");

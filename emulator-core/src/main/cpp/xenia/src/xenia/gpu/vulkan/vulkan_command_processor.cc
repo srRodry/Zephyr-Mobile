@@ -8348,14 +8348,6 @@ bool VulkanCommandProcessor::IssueCopy() {
           shared_memory_->NoteGuestCopy(
               written_address, written_length,
               SharedMemory::GuestCopySource::kResolveReadback);
-          // ReadHostMapped wrote into write-watched guest physical memory for
-          // the CPU, tripping the write watch. When reading a delayed
-          // (previous) resolve, the GPU's copy already holds the newer
-          // current-frame resolve; keeping it GPU-written prevents the next
-          // GPU consumer from uploading stale previous-frame tiles over it
-          // (which cuts half-res smoke and tiled lighting into 32-px blocks).
-          shared_memory_->RangeWrittenByGpu(written_address, written_length,
-                                            true, false);
         }
       }
       last_write = resolve_submission;
